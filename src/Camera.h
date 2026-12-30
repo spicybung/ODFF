@@ -4,7 +4,7 @@
 
 class Camera
 {
-public:
+  public:
     void Frame(const Bounds& bounds);
     void Orbit(float deltaX, float deltaY);
     void Pan(float deltaX, float deltaY);
@@ -22,9 +22,6 @@ public:
     float distance = 10.0f;
     Vec3 target{};
 
-private:
-    void CalculateBasis(
-        Vec3& forward,
-        Vec3& right,
-        Vec3& up) const;
+  private:
+    void CalculateBasis(Vec3& forward, Vec3& right, Vec3& up) const;
 };

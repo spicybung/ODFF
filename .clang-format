@@ -1,0 +1,10 @@
+BasedOnStyle: Microsoft
+ColumnLimit: 110
+IndentWidth: 4
+NamespaceIndentation: All
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+PointerAlignment: Left
+SortIncludes: Never
+FixNamespaceComments: false
+InsertBraces: true

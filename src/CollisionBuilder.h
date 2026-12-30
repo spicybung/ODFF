@@ -16,19 +16,13 @@ enum class CollisionMode
 constexpr std::uint8_t DefaultCollisionDayLight = 15;
 constexpr std::uint8_t DefaultCollisionNightLight = 15;
 
-constexpr std::uint8_t PackCollisionLight(
-    std::uint8_t dayLight,
-    std::uint8_t nightLight)
+constexpr std::uint8_t PackCollisionLight(std::uint8_t dayLight, std::uint8_t nightLight)
 {
-    return static_cast<std::uint8_t>(
-        ((dayLight & 0x0F) << 4) |
-        (nightLight & 0x0F));
+    return static_cast<std::uint8_t>(((dayLight & 0x0F) << 4) | (nightLight & 0x0F));
 }
 
 constexpr std::uint8_t DefaultPackedCollisionLight =
-    PackCollisionLight(
-        DefaultCollisionDayLight,
-        DefaultCollisionNightLight);
+    PackCollisionLight(DefaultCollisionDayLight, DefaultCollisionNightLight);
 
 struct CollisionFace
 {
@@ -49,10 +43,10 @@ struct CollisionData
 
 class CollisionBuilder
 {
-public:
+  public:
     CollisionData Build(const ModelData& model, CollisionMode mode) const;
 
-private:
+  private:
     CollisionData BuildBox(const ModelData& model) const;
     CollisionData BuildMesh(const ModelData& model) const;
 };

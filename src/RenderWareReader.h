@@ -21,11 +21,14 @@ struct DffValidationResult
 
 class RenderWareReader
 {
-public:
+  public:
+    static void BuildBounds(ModelData& model);
     bool LoadDff(const std::filesystem::path& path, ModelData& model, std::string& error);
+    bool LoadBytes(const std::vector<std::uint8_t>& bytes, ModelData& model, std::string& error);
     bool ValidateDff(const std::filesystem::path& path, DffValidationResult& result);
+    bool ValidateBytes(const std::vector<std::uint8_t>& bytes, DffValidationResult& result);
 
-private:
+  private:
     struct ChunkHeader
     {
         std::uint32_t type = 0;
@@ -37,7 +40,7 @@ private:
 
     class BinaryReader
     {
-    public:
+      public:
         explicit BinaryReader(std::vector<std::uint8_t> bytes);
 
         bool CanRead(std::size_t count) const;
@@ -54,17 +57,21 @@ private:
         std::string ReadFixedString(std::size_t length);
         std::vector<std::uint8_t> ReadBytes(std::size_t count);
 
-    private:
+      private:
         std::vector<std::uint8_t> data;
         std::size_t position = 0;
     };
 
     bool ReadChunkHeader(BinaryReader& reader, ChunkHeader& header);
-    bool FindChildChunk(BinaryReader& reader, std::size_t parentEnd, std::uint32_t wantedType, ChunkHeader& result);
+    bool FindChildChunk(BinaryReader& reader, std::size_t parentEnd, std::uint32_t wantedType,
+                        ChunkHeader& result);
     bool ParseClump(BinaryReader& reader, const ChunkHeader& clump, ModelData& model, std::string& error);
-    bool ParseFrameList(BinaryReader& reader, const ChunkHeader& frameList, ModelData& model, std::string& error);
-    bool ParseGeometryList(BinaryReader& reader, const ChunkHeader& geometryList, ModelData& model, std::string& error);
-    bool ParseGeometry(BinaryReader& reader, const ChunkHeader& geometryChunk, Geometry& geometry, std::string& error);
+    bool ParseFrameList(BinaryReader& reader, const ChunkHeader& frameList, ModelData& model,
+                        std::string& error);
+    bool ParseGeometryList(BinaryReader& reader, const ChunkHeader& geometryList, ModelData& model,
+                           std::string& error);
+    bool ParseGeometry(BinaryReader& reader, const ChunkHeader& geometryChunk, Geometry& geometry,
+                       std::string& error);
     bool ParseMaterialList(BinaryReader& reader, const ChunkHeader& materialList, Geometry& geometry);
     bool ParseMaterial(BinaryReader& reader, const ChunkHeader& materialChunk, MaterialInfo& material);
     bool ParseAtomic(BinaryReader& reader, const ChunkHeader& atomicChunk, ModelData& model);
@@ -74,5 +81,4 @@ private:
     void Parse2DFX(BinaryReader& reader, const ChunkHeader& plugin, Geometry& geometry);
     void ParseExtraVertexColors(BinaryReader& reader, const ChunkHeader& plugin, Geometry& geometry);
     void BuildWorldTransforms(ModelData& model);
-    void BuildBounds(ModelData& model);
 };

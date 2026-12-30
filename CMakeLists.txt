@@ -1,132 +1,71 @@
-cmake_minimum_required(VERSION 3.21)
-
-cmake_policy(SET CMP0091 NEW)
-
-project(ODFF VERSION 0.2.5 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.20)
+project(ODFF VERSION 0.3.7 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-
-if(MSVC)
-    set(
-        CMAKE_MSVC_RUNTIME_LIBRARY
-        "MultiThreaded$<$<CONFIG:Debug>:Debug>"
-    )
-endif()
+option(ODFF_OPENGL "Use GLFW and OpenGL" OFF)
 
 include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
 
-FetchContent_Declare(
-    glfw
-    GIT_REPOSITORY https://github.com/glfw/glfw.git
-    GIT_TAG 3.4
-)
+FetchContent_Declare(imgui
+    URL https://codeload.github.com/ocornut/imgui/zip/v1.91.9
+    URL_HASH SHA256=3fe9e93066e37c630cbbada821a45812cd86df0f21a476cf74c925e1b649878d
+    TLS_VERIFY ON)
+FetchContent_Declare(stb
+    URL https://codeload.github.com/nothings/stb/zip/21866938dc8288aec83f31bb02e655a0d3847cd7
+    URL_HASH SHA256=29989d2654989c2212bbecfe689c36f54a77b383d02fdf647c90ea6c1ebca396
+    TLS_VERIFY ON)
+FetchContent_MakeAvailable(imgui stb)
+set(IMGUI "${imgui_SOURCE_DIR}")
 
-FetchContent_Declare(
-    imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG v1.91.9b
-)
-
-set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
-
-FetchContent_MakeAvailable(glfw imgui)
-
-find_package(OpenGL REQUIRED)
+function(copy_license source name)
+    add_custom_command(TARGET ODFF POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${source}" "$<TARGET_FILE_DIR:ODFF>/${name}"
+        VERBATIM)
+endfunction()
 
 add_executable(ODFF
-    src/main.cpp
-    src/Application.cpp
-    src/Camera.cpp
-    src/CollisionBuilder.cpp
-    src/ColLibraryReader.cpp
-    src/DffExporter.cpp
-    src/FileDialog.cpp
-    src/ModelDocument.cpp
-    src/OpenGLRenderer.cpp
-    src/RenderWareReader.cpp
-    src/TxdReader.cpp
-
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl2.cpp
-)
-
-target_include_directories(ODFF PRIVATE
-    src
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
-)
-
-target_link_libraries(ODFF PRIVATE
-    glfw
-    OpenGL::GL
-)
-
+    src/main.cpp src/PedPose.cpp src/Application.cpp src/Camera.cpp src/FileDialog.cpp
+    src/ColLibraryReader.cpp src/CollisionBuilder.cpp src/DffExporter.cpp
+    src/ModelDocument.cpp src/RenderWareReader.cpp src/TxdReader.cpp
+    ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp
+    ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp)
+target_include_directories(ODFF PRIVATE src "${IMGUI}" "${stb_SOURCE_DIR}")
+copy_license("${IMGUI}/LICENSE.txt" LICENSE.txt)
+copy_license("${stb_SOURCE_DIR}/LICENSE" LICENSE-stb.txt)
 if(WIN32)
-    target_link_libraries(ODFF PRIVATE
-        comdlg32
-        shell32
-        ole32
-    )
-
-    target_compile_definitions(ODFF PRIVATE
-        NOMINMAX
-        WIN32_LEAN_AND_MEAN
-    )
+    enable_language(RC)
+    target_sources(ODFF PRIVATE src/ODFF.rc)
+    target_compile_definitions(ODFF PRIVATE NOMINMAX UNICODE _UNICODE)
+    target_link_libraries(ODFF PRIVATE comdlg32 shell32 user32 gdi32 ole32 uuid)
+    set_target_properties(ODFF PROPERTIES WIN32_EXECUTABLE ON)
+    if(MSVC)
+        target_compile_options(ODFF PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+        target_link_options(ODFF PRIVATE /ENTRY:mainCRTStartup)
+    elseif(MINGW)
+        target_link_options(ODFF PRIVATE -static)
+    endif()
 endif()
-
-if(MSVC)
-    target_compile_options(ODFF PRIVATE
-        /W4
-        /permissive-
-        $<$<CONFIG:Release>:/O2>
-        $<$<CONFIG:Release>:/GL>
-    )
-
-    target_link_options(ODFF PRIVATE
-        $<$<CONFIG:Release>:/LTCG>
-        $<$<CONFIG:Release>:/OPT:REF>
-        $<$<CONFIG:Release>:/OPT:ICF>
-        $<$<CONFIG:Release>:/INCREMENTAL:NO>
-    )
+if(WIN32 AND NOT ODFF_OPENGL)
+    target_sources(ODFF PRIVATE src/DX9Renderer.cpp ${IMGUI}/backends/imgui_impl_win32.cpp ${IMGUI}/backends/imgui_impl_dx9.cpp)
+    target_link_libraries(ODFF PRIVATE d3d9 imm32 dwmapi)
 else()
-    target_compile_options(ODFF PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
+    set(GLFW_BUILD_DOCS OFF)
+    set(GLFW_BUILD_TESTS OFF)
+    set(GLFW_BUILD_EXAMPLES OFF)
+    set(GLFW_INSTALL OFF)
+    FetchContent_Declare(glfw
+        URL https://codeload.github.com/glfw/glfw/zip/3.4
+        URL_HASH SHA256=a133ddc3d3c66143eba9035621db8e0bcf34dba1ee9514a9e23e96afd39fd57a
+        TLS_VERIFY ON)
+    FetchContent_MakeAvailable(glfw)
+    copy_license("${glfw_SOURCE_DIR}/LICENSE.md" LICENSE-glfw.md)
+    find_package(OpenGL REQUIRED)
+    target_compile_definitions(ODFF PRIVATE ODFF_OPENGL)
+    target_sources(ODFF PRIVATE src/OpenGLRenderer.cpp ${IMGUI}/backends/imgui_impl_glfw.cpp ${IMGUI}/backends/imgui_impl_opengl2.cpp)
+    target_link_libraries(ODFF PRIVATE glfw OpenGL::GL)
 endif()
-
-set_target_properties(ODFF PROPERTIES
-    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release"
-)
-
-add_custom_command(
-    TARGET ODFF
-    POST_BUILD
-    COMMAND
-        ${CMAKE_COMMAND} -E make_directory
-        "${CMAKE_BINARY_DIR}/Standalone"
-    COMMAND
-        ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:ODFF>"
-        "${CMAKE_BINARY_DIR}/Standalone/ODFF.exe"
-    COMMENT
-        "Creating standalone ODFF.exe"
-)
-
-install(
-    TARGETS ODFF
-    RUNTIME DESTINATION .
-)

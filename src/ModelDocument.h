@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 enum class ModelValidationState
@@ -27,6 +28,7 @@ struct ModelDocument
     std::string displayName;
     std::vector<std::uint8_t> sourceBytes;
     ModelData model;
+    std::vector<std::uint8_t> beforePose;
     CollisionData collision;
     std::vector<std::uint8_t> importedCollisionBytes;
     std::string importedCollisionName;
@@ -43,10 +45,22 @@ struct ModelDocument
     std::string validationError;
     bool hasCollision = false;
     bool collisionDetached = false;
-    CollisionExportMode collisionExportMode =
-        CollisionExportMode::PreserveSource;
+    CollisionExportMode collisionExportMode = CollisionExportMode::PreserveSource;
     bool dynamicLighting = false;
     bool showNightVertexColors = false;
+    std::vector<std::vector<Color4>> beforeBake;
+    bool bakedNight = false;
+    bool vertexColorStateModified = false;
+    bool materialStateModified = false;
+    bool residentProjectData = false;
+    std::vector<std::pair<std::string, std::string>> textureNameChanges;
+    bool hasUnsavedChanges = false;
+    bool vertexPaintMode = false;
+    bool vertexPaintNight = false;
+    float vertexPaintBrushRadius = 18.0f;
+    bool vertexPaintThrough = false;
+    Color4 dayVertexPaintColor{255, 255, 255, 255};
+    Color4 nightVertexPaintColor{72, 82, 112, 255};
     bool breakableEnabled = false;
     bool breakableStateInitialized = false;
 };

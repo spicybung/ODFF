@@ -1,11 +1,5 @@
 #include "Camera.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
-#include <GL/gl.h>
-
 #include <algorithm>
 #include <cmath>
 
@@ -68,10 +62,7 @@ void Camera::Zoom(float amount)
 {
     const float factor = std::pow(0.88f, amount);
 
-    distance = std::clamp(
-        distance * factor,
-        0.02f,
-        100000.0f);
+    distance = std::clamp(distance * factor, 0.02f, 100000.0f);
 }
 
 Vec3 Camera::Position() const
@@ -115,50 +106,19 @@ Vec3 Camera::Up() const
     return up;
 }
 
-void Camera::ApplyView() const
-{
-    Vec3 forward{};
-    Vec3 right{};
-    Vec3 up{};
-
-    CalculateBasis(forward, right, up);
-
-    const Vec3 eye = target - forward * distance;
-
-    const float viewMatrix[16] = {
-        right.x, up.x, -forward.x, 0.0f,
-        right.y, up.y, -forward.y, 0.0f,
-        right.z, up.z, -forward.z, 0.0f,
-        0.0f,    0.0f, 0.0f,       1.0f
-    };
-
-    glMultMatrixf(viewMatrix);
-    glTranslatef(-eye.x, -eye.y, -eye.z);
-}
-
-void Camera::CalculateBasis(
-    Vec3& forward,
-    Vec3& right,
-    Vec3& up) const
+void Camera::CalculateBasis(Vec3& forward, Vec3& right, Vec3& up) const
 {
     const float yawRadians = DegreesToRadians(yaw);
     const float pitchRadians = DegreesToRadians(pitch);
 
     const float cosinePitch = std::cos(pitchRadians);
 
-    const Vec3 eyeOffsetDirection = {
-        cosinePitch * std::cos(yawRadians),
-        cosinePitch * std::sin(yawRadians),
-        std::sin(pitchRadians)
-    };
+    const Vec3 eyeOffsetDirection = {cosinePitch * std::cos(yawRadians), cosinePitch * std::sin(yawRadians),
+                                     std::sin(pitchRadians)};
 
     forward = Normalize(eyeOffsetDirection * -1.0f);
 
-    right = Normalize({
-        -std::sin(yawRadians),
-        std::cos(yawRadians),
-        0.0f
-    });
+    right = Normalize({-std::sin(yawRadians), std::cos(yawRadians), 0.0f});
 
     up = Normalize(Cross(right, forward));
 

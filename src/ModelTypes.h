@@ -59,6 +59,12 @@ struct Geometry
     std::vector<Effect2D> effects2d;
     bool hasBreakableModel = false;
     Bounds bounds;
+    std::size_t positionOffset = 0;
+    std::size_t normalOffset = 0;
+    std::size_t skinStart = 0;
+    std::size_t skinEnd = 0;
+    std::size_t colStart = 0;
+    std::vector<std::size_t> colGroups;
 };
 
 struct Frame
@@ -67,6 +73,8 @@ struct Frame
     Mat4 worldTransform{};
     std::int32_t parentIndex = -1;
     std::string name;
+    int boneId = -1;
+    std::vector<int> boneIds;
 };
 
 struct Atomic
@@ -87,6 +95,8 @@ struct ModelData
     bool normalCollisionValid = false;
     bool hasSampCollision = false;
     bool sampCollisionValid = false;
+    std::string collisionFormat;
+    bool standaloneCol3 = false;
     std::size_t effect2dCount = 0;
     std::size_t omniLightCount = 0;
     std::size_t declaredRenderWareLightCount = 0;

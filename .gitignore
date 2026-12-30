@@ -57,4 +57,7 @@ Desktop.ini
 
 # IDEs
 .vscode/
-.idea/
+.idea/build-msvc/
+vendor/
+third_party/
+_deps/

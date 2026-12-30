@@ -11,83 +11,12 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <unordered_set>
+
+using namespace Scene;
 
 namespace
 {
-    struct Edge
-    {
-        std::uint32_t first = 0;
-        std::uint32_t second = 0;
-
-        bool operator==(const Edge& other) const
-        {
-            return
-                first == other.first &&
-                second == other.second;
-        }
-    };
-
-    struct EdgeHash
-    {
-        std::size_t operator()(const Edge& edge) const
-        {
-            const std::size_t firstHash =
-                std::hash<std::uint32_t>{}(edge.first);
-
-            const std::size_t secondHash =
-                std::hash<std::uint32_t>{}(edge.second);
-
-            return firstHash ^ (secondHash << 1);
-        }
-    };
-
-    Edge MakeEdge(
-        std::uint32_t first,
-        std::uint32_t second)
-    {
-        if (first > second)
-        {
-            std::swap(first, second);
-        }
-
-        return {first, second};
-    }
-
-    bool IsFiniteVector(const Vec3& value)
-    {
-        return
-            std::isfinite(value.x) &&
-            std::isfinite(value.y) &&
-            std::isfinite(value.z);
-    }
-
-    std::string NormalizeTextureName(std::string name)
-    {
-        const std::size_t slash = name.find_last_of("/\\");
-        if (slash != std::string::npos)
-        {
-            name.erase(0, slash + 1);
-        }
-
-        const std::size_t dot = name.find_last_of('.');
-        if (dot != std::string::npos)
-        {
-            name.erase(dot);
-        }
-
-        std::transform(
-            name.begin(),
-            name.end(),
-            name.begin(),
-            [](unsigned char character)
-            {
-                return static_cast<char>(std::tolower(character));
-            });
-
-        return name;
-    }
-
+    constexpr GLint CoronaClampToEdge = 0x812F;
     GLint TextureWrapMode(std::uint32_t addressing)
     {
         constexpr GLint GlClampToEdge = 0x812F;
@@ -95,98 +24,34 @@ namespace
 
         switch (addressing)
         {
-            case 2:
-                return GlMirroredRepeat;
+        case 2:
+            return GlMirroredRepeat;
 
-            case 3:
-            case 4:
-                return GlClampToEdge;
+        case 3:
+        case 4:
+            return GlClampToEdge;
 
-            default:
-                return GL_REPEAT;
+        default:
+            return GL_REPEAT;
         }
     }
 
-    bool IsUsableTriangle(
-        const Vec3& a,
-        const Vec3& b,
-        const Vec3& c)
+    void Perspective(float fovY, float aspect, float nearPlane, float farPlane)
     {
-        if (!IsFiniteVector(a) ||
-            !IsFiniteVector(b) ||
-            !IsFiniteVector(c))
-        {
-            return false;
-        }
+        const float radians = fovY * 3.1415926535f / 180.0f;
 
-        const Vec3 ab = b - a;
-        const Vec3 ac = c - a;
-        const Vec3 bc = c - b;
-
-        const float abLengthSquared = Dot(ab, ab);
-        const float acLengthSquared = Dot(ac, ac);
-        const float bcLengthSquared = Dot(bc, bc);
-
-        const float longestEdgeSquared = std::max({
-            abLengthSquared,
-            acLengthSquared,
-            bcLengthSquared
-        });
-
-        if (longestEdgeSquared <= 0.000000000001f)
-        {
-            return false;
-        }
-
-        const Vec3 crossProduct = Cross(ab, ac);
-        const float doubledAreaSquared =
-            Dot(crossProduct, crossProduct);
-
-        const float relativeArea =
-            doubledAreaSquared /
-            (longestEdgeSquared * longestEdgeSquared);
-
-        return
-            doubledAreaSquared > 0.0000000000000001f &&
-            relativeArea > 0.0000000001f;
-    }
-
-    void Perspective(
-        float fovY,
-        float aspect,
-        float nearPlane,
-        float farPlane)
-    {
-        const float radians =
-            fovY * 3.1415926535f / 180.0f;
-
-        const float top =
-            nearPlane * std::tan(radians * 0.5f);
+        const float top = nearPlane * std::tan(radians * 0.5f);
 
         const float right = top * aspect;
 
-        glFrustum(
-            -right,
-            right,
-            -top,
-            top,
-            nearPlane,
-            farPlane);
+        glFrustum(-right, right, -top, top, nearPlane, farPlane);
     }
 }
 
-void OpenGLRenderer::Render(
-    const ModelDocument* document,
-    const Camera& camera,
-    int viewportX,
-    int viewportY,
-    int viewportWidth,
-    int viewportHeight,
-    bool wireframe,
-    bool showCollision,
-    bool showEffects2D,
-    bool showGrid,
-    const TxdData* textureDictionary) const
+void OpenGLRenderer::Render(const ModelDocument* document, const Camera& camera, int viewportX, int viewportY,
+                            int viewportWidth, int viewportHeight, ViewMode viewMode, bool showCollision,
+                            bool showEffects2D, bool showGrid, const TxdData* textureDictionary,
+                            const EffectPreviewSettings& effectPreview, bool backfaceCulling) const
 {
     (void)showCollision;
 
@@ -195,11 +60,7 @@ void OpenGLRenderer::Render(
         return;
     }
 
-    glViewport(
-        viewportX,
-        viewportY,
-        viewportWidth,
-        viewportHeight);
+    glViewport(viewportX, viewportY, viewportWidth, viewportHeight);
 
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_LIGHTING);
@@ -221,32 +82,18 @@ void OpenGLRenderer::Render(
 
     float sceneRadius = 10.0f;
 
-    if (document != nullptr &&
-        document->model.bounds.valid)
+    if (document != nullptr && document->model.bounds.valid)
     {
-        sceneRadius = std::max(
-            document->model.bounds.Radius(),
-            0.01f);
+        sceneRadius = std::max(document->model.bounds.Radius(), 0.01f);
     }
 
-    const float nearPlane = std::max({
-        0.001f,
-        camera.distance * 0.001f,
-        sceneRadius * 0.0005f
-    });
+    const float nearPlane = std::max({0.001f, camera.distance * 0.001f, sceneRadius * 0.0005f});
 
-    const float farPlane = std::max({
-        nearPlane + 1.0f,
-        camera.distance + sceneRadius * 8.0f,
-        nearPlane * 1000.0f
-    });
+    const float farPlane =
+        std::max({nearPlane + 1.0f, camera.distance + sceneRadius * 8.0f, nearPlane * 1000.0f});
 
-    Perspective(
-        55.0f,
-        static_cast<float>(viewportWidth) /
-            static_cast<float>(viewportHeight),
-        nearPlane,
-        farPlane);
+    Perspective(55.0f, static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight), nearPlane,
+                farPlane);
 
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
@@ -254,37 +101,41 @@ void OpenGLRenderer::Render(
 
     if (showGrid)
     {
-        const float extent =
-            document != nullptr &&
-            document->model.bounds.valid
-                ? std::max(
-                    document->model.bounds.Radius() * 4.0f,
-                    20.0f)
-                : 20.0f;
+        const float extent = document != nullptr && document->model.bounds.valid
+                                 ? std::max(document->model.bounds.Radius() * 4.0f, 20.0f)
+                                 : 20.0f;
 
-        DrawGrid(
-            extent,
-            std::max(extent / 20.0f, 1.0f));
+        DrawGrid(extent, std::max(extent / 20.0f, 1.0f));
     }
 
     if (document != nullptr)
     {
-        DrawModel(
-            document->model,
-            wireframe,
-            textureDictionary,
-            document->showNightVertexColors);
-
-        if (showEffects2D)
+        if (backfaceCulling)
         {
-            DrawEffects2D(
-                document->model,
-                textureDictionary,
-                document->dynamicLighting,
-                document->showNightVertexColors,
-                camera.Position());
+            glPushAttrib(GL_POLYGON_BIT);
+            glFrontFace(GL_CCW);
+            glCullFace(GL_BACK);
+            glEnable(GL_CULL_FACE);
         }
 
+        DrawModel(document->model, viewMode, textureDictionary, NightWeight(*document, effectPreview));
+
+        if (effectPreview.placedRange > 0)
+        {
+            glPushAttrib(GL_ALL_ATTRIB_BITS);
+            DrawPointLightPass(document->model, {Scene::PlacedLight(effectPreview)});
+            glPopAttrib();
+        }
+        if (showEffects2D || document->dynamicLighting)
+        {
+            DrawEffects2D(document->model, document->dynamicLighting, showEffects2D, effectPreview,
+                          camera.Position());
+        }
+
+        if (backfaceCulling)
+        {
+            glPopAttrib();
+        }
     }
 
     glDepthRange(0.0, 1.0);
@@ -294,119 +145,41 @@ void OpenGLRenderer::Render(
     glDisable(GL_DEPTH_TEST);
 }
 
-void OpenGLRenderer::DrawEffects2D(
-    const ModelData& model,
-    const TxdData* textureDictionary,
-    bool dynamicLighting,
-    bool nightPreview,
-    const Vec3& cameraPosition) const
+void OpenGLRenderer::DrawEffects2D(const ModelData& model, bool dynamicLighting, bool showCoronas,
+                                   const EffectPreviewSettings& effectPreview,
+                                   const Vec3& cameraPosition) const
 {
-    std::vector<WorldLight> lights;
-    lights.reserve(model.omniLightCount);
-
-    if (!model.atomics.empty())
-    {
-        for (const Atomic& atomic : model.atomics)
-        {
-            if (atomic.geometryIndex < 0 ||
-                static_cast<std::size_t>(atomic.geometryIndex) >= model.geometries.size())
-            {
-                continue;
-            }
-
-            Mat4 transform{};
-            if (atomic.frameIndex >= 0 &&
-                static_cast<std::size_t>(atomic.frameIndex) < model.frames.size())
-            {
-                transform = model.frames[static_cast<std::size_t>(atomic.frameIndex)].worldTransform;
-            }
-
-            CollectGeometryLights(
-                model.geometries[static_cast<std::size_t>(atomic.geometryIndex)],
-                transform,
-                lights);
-        }
-    }
-    else
-    {
-        for (const Geometry& geometry : model.geometries)
-        {
-            CollectGeometryLights(geometry, Mat4{}, lights);
-        }
-    }
-
+    const auto lights = CollectLights(model, effectPreview);
     if (lights.empty())
     {
         return;
     }
+
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
 
     if (dynamicLighting)
     {
         DrawPointLightPass(model, lights);
     }
 
-    DrawLightGlows(
-        lights,
-        textureDictionary,
-        nightPreview,
-        cameraPosition);
+    if (showCoronas)
+    {
+        DrawLightGlows(lights, cameraPosition);
+    }
+    glPopClientAttrib();
+    glPopAttrib();
 }
 
-void OpenGLRenderer::CollectGeometryLights(
-    const Geometry& geometry,
-    const Mat4& transform,
-    std::vector<WorldLight>& lights) const
+void OpenGLRenderer::DrawPointLightPass(const ModelData& model, const std::vector<WorldLight>& lights) const
 {
-    for (const Effect2D& effect : geometry.effects2d)
-    {
-        if (effect.type != 0)
-        {
-            continue;
-        }
-
-        lights.push_back({TransformPoint(transform, effect.position), effect});
-    }
+    ForEachGeometry(model, [&](const Geometry& geometry, const Mat4& transform, bool) {
+        DrawGeometryPointLightPass(geometry, transform, lights);
+    });
 }
 
-void OpenGLRenderer::DrawPointLightPass(
-    const ModelData& model,
-    const std::vector<WorldLight>& lights) const
-{
-    if (!model.atomics.empty())
-    {
-        for (const Atomic& atomic : model.atomics)
-        {
-            if (atomic.geometryIndex < 0 ||
-                static_cast<std::size_t>(atomic.geometryIndex) >= model.geometries.size())
-            {
-                continue;
-            }
-
-            Mat4 transform{};
-            if (atomic.frameIndex >= 0 &&
-                static_cast<std::size_t>(atomic.frameIndex) < model.frames.size())
-            {
-                transform = model.frames[static_cast<std::size_t>(atomic.frameIndex)].worldTransform;
-            }
-
-            DrawGeometryPointLightPass(
-                model.geometries[static_cast<std::size_t>(atomic.geometryIndex)],
-                transform,
-                lights);
-        }
-        return;
-    }
-
-    for (const Geometry& geometry : model.geometries)
-    {
-        DrawGeometryPointLightPass(geometry, Mat4{}, lights);
-    }
-}
-
-void OpenGLRenderer::DrawGeometryPointLightPass(
-    const Geometry& geometry,
-    const Mat4& transform,
-    const std::vector<WorldLight>& lights) const
+void OpenGLRenderer::DrawGeometryPointLightPass(const Geometry& geometry, const Mat4& transform,
+                                                const std::vector<WorldLight>& lights) const
 {
     glDisable(GL_TEXTURE_2D);
     glEnable(GL_BLEND);
@@ -421,45 +194,51 @@ void OpenGLRenderer::DrawGeometryPointLightPass(
     for (const Triangle& triangle : geometry.triangles)
     {
         const std::uint32_t indices[3] = {triangle.a, triangle.b, triangle.c};
-        if (indices[0] >= geometry.vertices.size() ||
-            indices[1] >= geometry.vertices.size() ||
+        if (indices[0] >= geometry.vertices.size() || indices[1] >= geometry.vertices.size() ||
             indices[2] >= geometry.vertices.size())
         {
             continue;
         }
 
+        const Vec3 faceNormal =
+            Normalize(Cross(TransformPoint(transform, geometry.vertices[indices[1]]) -
+                                TransformPoint(transform, geometry.vertices[indices[0]]),
+                            TransformPoint(transform, geometry.vertices[indices[2]]) -
+                                TransformPoint(transform, geometry.vertices[indices[0]])));
         for (const std::uint32_t index : indices)
         {
             const Vec3 worldPosition = TransformPoint(transform, geometry.vertices[index]);
+            const Vec3 normal = index < geometry.normals.size()
+                                    ? TransformSurfaceNormal(transform, geometry.normals[index])
+                                    : faceNormal;
             float red = 0.0f;
             float green = 0.0f;
             float blue = 0.0f;
 
             for (const WorldLight& light : lights)
             {
-                const float range = light.effect.pointLightRange;
-                if (range <= 0.0f)
+                if (light.intensity <= 0.0f)
                 {
                     continue;
                 }
 
-                const float distance = Length(light.position - worldPosition);
-                if (distance >= range)
+                const Vec3 toLight = light.position - worldPosition;
+                const float distance = Length(toLight);
+                const float attenuation = EffectPreview::PointLightAttenuation(light.effect, distance);
+                if (attenuation <= 0.0f)
                 {
                     continue;
                 }
 
-                const float strength = 1.0f - distance / range;
-                const float falloff = strength * strength;
+                const float facing =
+                    distance > 0.000001f ? std::max(0.0f, Dot(normal, toLight * (1.0f / distance))) : 1.0f;
+                const float falloff = attenuation * facing * light.intensity;
                 red += falloff * static_cast<float>(light.effect.color.r) / 255.0f;
                 green += falloff * static_cast<float>(light.effect.color.g) / 255.0f;
                 blue += falloff * static_cast<float>(light.effect.color.b) / 255.0f;
             }
 
-            glColor3f(
-                std::min(red, 1.0f),
-                std::min(green, 1.0f),
-                std::min(blue, 1.0f));
+            glColor3f(std::min(red, 1.0f), std::min(green, 1.0f), std::min(blue, 1.0f));
             const Vec3& vertex = geometry.vertices[index];
             glVertex3f(vertex.x, vertex.y, vertex.z);
         }
@@ -472,309 +251,209 @@ void OpenGLRenderer::DrawGeometryPointLightPass(
     glDisable(GL_BLEND);
 }
 
-void OpenGLRenderer::DrawLightGlows(
-    const std::vector<WorldLight>& lights,
-    const TxdData* textureDictionary,
-    bool nightPreview,
-    const Vec3& cameraPosition) const
+void OpenGLRenderer::DrawLightGlows(const std::vector<WorldLight>& lights, const Vec3& cameraPosition) const
 {
     float modelView[16]{};
+    float projection[16]{};
+    GLint viewport[4]{};
     glGetFloatv(GL_MODELVIEW_MATRIX, modelView);
-
+    glGetFloatv(GL_PROJECTION_MATRIX, projection);
+    glGetIntegerv(GL_VIEWPORT, viewport);
     const Vec3 right{modelView[0], modelView[4], modelView[8]};
     const Vec3 up{modelView[1], modelView[5], modelView[9]};
 
-    glEnable(GL_BLEND);
-    glDepthMask(GL_FALSE);
+    const bool checkObstacles = std::any_of(lights.begin(), lights.end(), [](const WorldLight& light) {
+        return light.intensity > 0.0f && (light.effect.flags1 & 1u) != 0;
+    });
+    std::vector<float> sceneDepth;
+    if (checkObstacles && viewport[2] > 0 && viewport[3] > 0)
+    {
+        sceneDepth.resize(static_cast<std::size_t>(viewport[2]) * viewport[3]);
+        glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+        glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+        glReadPixels(viewport[0], viewport[1], viewport[2], viewport[3], GL_DEPTH_COMPONENT, GL_FLOAT,
+                     sceneDepth.data());
+        glPopClientAttrib();
+    }
 
-    constexpr int SegmentCount = 32;
-    constexpr float TwoPi = 6.28318530718f;
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_CULL_FACE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 
     for (const WorldLight& light : lights)
     {
-        constexpr std::uint8_t CoronaCheckObstacles = 1u;
-        constexpr std::uint8_t WithoutCorona = 8u;
-        constexpr std::uint8_t CoronaOnlyAtLongDistance = 16u;
-        constexpr std::uint8_t AtDay = 32u;
-        constexpr std::uint8_t AtNight = 64u;
-        constexpr std::uint8_t CoronaOnlyFromBelow = 1u;
-        constexpr std::uint8_t CheckDirection = 8u;
-
-        if (light.effect.coronaSize <= 0.0f ||
-            (light.effect.flags1 & WithoutCorona) != 0)
+        const float alpha =
+            light.intensity *
+            EffectPreview::CoronaVisibility(light.effect, light.position, light.direction, cameraPosition);
+        if (alpha <= 0.0f)
         {
             continue;
         }
-
-        const bool dayOnly =
-            (light.effect.flags1 & AtDay) != 0 &&
-            (light.effect.flags1 & AtNight) == 0;
-        const bool nightOnly =
-            (light.effect.flags1 & AtNight) != 0 &&
-            (light.effect.flags1 & AtDay) == 0;
-        if ((nightPreview && dayOnly) || (!nightPreview && nightOnly))
+        const float viewX = modelView[0] * light.position.x + modelView[4] * light.position.y +
+                            modelView[8] * light.position.z + modelView[12];
+        const float viewY = modelView[1] * light.position.x + modelView[5] * light.position.y +
+                            modelView[9] * light.position.z + modelView[13];
+        const float viewZ = modelView[2] * light.position.x + modelView[6] * light.position.y +
+                            modelView[10] * light.position.z + modelView[14];
+        const float clipW =
+            projection[3] * viewX + projection[7] * viewY + projection[11] * viewZ + projection[15];
+        if (clipW <= 0.0f || !std::isfinite(clipW))
         {
             continue;
         }
-
-        const Vec3 cameraOffset = cameraPosition - light.position;
-        const float cameraDistance = Length(cameraOffset);
-        const float farClip = light.effect.coronaFarClip;
-        if (farClip > 0.0f && cameraDistance >= farClip)
+        const float clipZ =
+            projection[2] * viewX + projection[6] * viewY + projection[10] * viewZ + projection[14];
+        if (clipZ < -clipW || clipZ > clipW)
         {
             continue;
         }
-
-        if ((light.effect.flags2 & CoronaOnlyFromBelow) != 0 &&
-            cameraPosition.z >= light.position.z)
+        if (!sceneDepth.empty() && (light.effect.flags1 & 1u) != 0)
         {
-            continue;
-        }
-
-        if ((light.effect.flags2 & CheckDirection) != 0 &&
-            light.effect.hasLookDirection)
-        {
-            const Vec3 direction = Normalize(light.effect.lookDirection);
-            const Vec3 towardCamera = Normalize(cameraOffset);
-            if (Dot(direction, towardCamera) <= 0.0f)
+            const float normalizedX =
+                (projection[0] * viewX + projection[4] * viewY + projection[8] * viewZ + projection[12]) /
+                clipW;
+            const float normalizedY =
+                (projection[1] * viewX + projection[5] * viewY + projection[9] * viewZ + projection[13]) /
+                clipW;
+            if (normalizedX >= -1.0f && normalizedX < 1.0f && normalizedY >= -1.0f && normalizedY < 1.0f)
             {
-                continue;
-            }
-        }
-
-        float distanceFade = 1.0f;
-        if (farClip > 0.0f)
-        {
-            const float fadeStart = farClip * 0.80f;
-            if (cameraDistance > fadeStart)
-            {
-                distanceFade = std::clamp(
-                    (farClip - cameraDistance) /
-                    std::max(farClip - fadeStart, 0.001f),
-                    0.0f,
-                    1.0f);
-            }
-        }
-
-        if ((light.effect.flags1 & CoronaOnlyAtLongDistance) != 0)
-        {
-            const float longDistanceStart =
-                farClip > 0.0f ? farClip * 0.35f : 25.0f;
-            const float longDistanceEnd =
-                farClip > 0.0f ? farClip * 0.55f : 60.0f;
-            const float longDistanceFade = std::clamp(
-                (cameraDistance - longDistanceStart) /
-                std::max(longDistanceEnd - longDistanceStart, 0.001f),
-                0.0f,
-                1.0f);
-            distanceFade *= longDistanceFade;
-        }
-
-        if (distanceFade <= 0.001f)
-        {
-            continue;
-        }
-
-        const TxdTextureInfo* sourceTexture = FindTexture(
-            textureDictionary,
-            light.effect.coronaTextureName);
-        const UploadedTexture* coronaTexture =
-            sourceTexture != nullptr ? UploadTexture(*sourceTexture) : nullptr;
-
-        if (coronaTexture != nullptr && coronaTexture->id != 0)
-        {
-            glEnable(GL_TEXTURE_2D);
-            glBindTexture(GL_TEXTURE_2D, coronaTexture->id);
-            glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-        }
-        else
-        {
-            glDisable(GL_TEXTURE_2D);
-        }
-
-        const float size = light.effect.coronaSize;
-        const float red = static_cast<float>(light.effect.color.r) / 255.0f;
-        const float green = static_cast<float>(light.effect.color.g) / 255.0f;
-        const float blue = static_cast<float>(light.effect.color.b) / 255.0f;
-        const float sourceAlpha =
-            (static_cast<float>(light.effect.color.a) / 255.0f) *
-            distanceFade;
-        const float glowAlpha = std::clamp(
-            sourceAlpha * 0.45f,
-            0.0f,
-            0.55f);
-
-        if ((light.effect.flags1 & CoronaCheckObstacles) != 0)
-        {
-            glEnable(GL_DEPTH_TEST);
-        }
-        else
-        {
-            glDisable(GL_DEPTH_TEST);
-        }
-
-        if (coronaTexture != nullptr && coronaTexture->id != 0)
-        {
-            const Vec3 horizontal = right * size;
-            const Vec3 vertical = up * size;
-            const Vec3 bottomLeft = light.position - horizontal - vertical;
-            const Vec3 bottomRight = light.position + horizontal - vertical;
-            const Vec3 topRight = light.position + horizontal + vertical;
-            const Vec3 topLeft = light.position - horizontal + vertical;
-
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            glColor4f(red, green, blue, sourceAlpha);
-            glBegin(GL_QUADS);
-            glTexCoord2f(0.0f, 1.0f); glVertex3f(bottomLeft.x, bottomLeft.y, bottomLeft.z);
-            glTexCoord2f(1.0f, 1.0f); glVertex3f(bottomRight.x, bottomRight.y, bottomRight.z);
-            glTexCoord2f(1.0f, 0.0f); glVertex3f(topRight.x, topRight.y, topRight.z);
-            glTexCoord2f(0.0f, 0.0f); glVertex3f(topLeft.x, topLeft.y, topLeft.z);
-            glEnd();
-        }
-        else
-        {
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-
-            // Two radial layers approximate GTA's soft corona when the TXD
-            // containing the named corona texture is not loaded.
-            const float layerSizes[2] = {size, size * 0.42f};
-            const float layerAlphas[2] = {glowAlpha * 0.55f, sourceAlpha * 0.80f};
-            for (int layer = 0; layer < 2; ++layer)
-            {
-                glBegin(GL_TRIANGLE_FAN);
-                glColor4f(red, green, blue, layerAlphas[layer]);
-                glVertex3f(light.position.x, light.position.y, light.position.z);
-                glColor4f(red, green, blue, 0.0f);
-
-                for (int segment = 0; segment <= SegmentCount; ++segment)
+                const int x = static_cast<int>((normalizedX * 0.5f + 0.5f) * viewport[2]);
+                const int y = static_cast<int>((normalizedY * 0.5f + 0.5f) * viewport[3]);
+                const float depth = clipZ / clipW * 0.5f + 0.5f;
+                const float obstacle = sceneDepth[static_cast<std::size_t>(y) * viewport[2] + x];
+                if (depth > obstacle + 0.000001f)
                 {
-                    const float angle = TwoPi * static_cast<float>(segment) /
-                        static_cast<float>(SegmentCount);
-                    const Vec3 offset =
-                        right * (std::cos(angle) * layerSizes[layer]) +
-                        up * (std::sin(angle) * layerSizes[layer]);
-                    const Vec3 vertex = light.position + offset;
-                    glVertex3f(vertex.x, vertex.y, vertex.z);
+                    continue;
                 }
-                glEnd();
             }
         }
-    }
 
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-}
-
-void OpenGLRenderer::DrawModel(
-    const ModelData& model,
-    bool wireframe,
-    const TxdData* textureDictionary,
-    bool showNightVertexColors) const
-{
-    glPolygonMode(
-        GL_FRONT_AND_BACK,
-        wireframe ? GL_LINE : GL_FILL);
-
-    if (!model.atomics.empty())
-    {
-        for (const Atomic& atomic : model.atomics)
+        const TxdTextureInfo* source = sprites.Find(light.effect.coronaTextureName);
+        const UploadedTexture* texture = source != nullptr ? UploadTexture(*source, true) : nullptr;
+        if (texture == nullptr)
         {
-            if (atomic.geometryIndex < 0 ||
-                static_cast<std::size_t>(
-                    atomic.geometryIndex) >=
-                    model.geometries.size())
-            {
-                continue;
-            }
-
-            Mat4 transform{};
-
-            if (atomic.frameIndex >= 0 &&
-                static_cast<std::size_t>(
-                    atomic.frameIndex) <
-                    model.frames.size())
-            {
-                transform =
-                    model.frames[
-                        static_cast<std::size_t>(
-                            atomic.frameIndex)]
-                        .worldTransform;
-            }
-
-            DrawGeometry(
-                model.geometries[
-                    static_cast<std::size_t>(
-                        atomic.geometryIndex)],
-                transform,
-                textureDictionary,
-                showNightVertexColors);
+            texture = CoronaFallbackTexture();
         }
+        if (texture == nullptr || texture->id == 0)
+        {
+            continue;
+        }
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, texture->id);
+        glColor4f(light.effect.color.r / 255.0f, light.effect.color.g / 255.0f, light.effect.color.b / 255.0f,
+                  alpha);
 
-        return;
-    }
-
-    Mat4 identity{};
-
-    for (const Geometry& geometry : model.geometries)
-    {
-        DrawGeometry(
-            geometry,
-            identity,
-            textureDictionary,
-            showNightVertexColors);
+        const Vec3 horizontal = right * light.effect.coronaSize;
+        const Vec3 vertical = up * light.effect.coronaSize;
+        const Vec3 bottomLeft = light.position - horizontal - vertical;
+        const Vec3 bottomRight = light.position + horizontal - vertical;
+        const Vec3 topRight = light.position + horizontal + vertical;
+        const Vec3 topLeft = light.position - horizontal + vertical;
+        glBegin(GL_QUADS);
+        glTexCoord2f(0.0f, 1.0f);
+        glVertex3f(bottomLeft.x, bottomLeft.y, bottomLeft.z);
+        glTexCoord2f(1.0f, 1.0f);
+        glVertex3f(bottomRight.x, bottomRight.y, bottomRight.z);
+        glTexCoord2f(1.0f, 0.0f);
+        glVertex3f(topRight.x, topRight.y, topRight.z);
+        glTexCoord2f(0.0f, 0.0f);
+        glVertex3f(topLeft.x, topLeft.y, topLeft.z);
+        glEnd();
     }
 }
 
-void OpenGLRenderer::DrawGeometry(
-    const Geometry& geometry,
-    const Mat4& transform,
-    const TxdData* textureDictionary,
-    bool showNightVertexColors) const
+const OpenGLRenderer::UploadedTexture* OpenGLRenderer::CoronaFallbackTexture() const
+{
+    if (coronaFallbackTexture.id != 0)
+    {
+        return &coronaFallbackTexture;
+    }
+    constexpr int size = 64;
+    std::vector<std::uint8_t> pixels(size * size * 4);
+    const float edge = std::exp(-5.0f);
+    for (int y = 0; y < size; ++y)
+    {
+        for (int x = 0; x < size; ++x)
+        {
+            const float dx = (static_cast<float>(x) + 0.5f) / size * 2.0f - 1.0f;
+            const float dy = (static_cast<float>(y) + 0.5f) / size * 2.0f - 1.0f;
+            const float radiusSquared = dx * dx + dy * dy;
+            const float alpha =
+                radiusSquared >= 1.0f ? 0.0f : (std::exp(-5.0f * radiusSquared) - edge) / (1.0f - edge);
+            const std::size_t offset = static_cast<std::size_t>(y * size + x) * 4;
+            pixels[offset] = 255;
+            pixels[offset + 1] = 255;
+            pixels[offset + 2] = 255;
+            pixels[offset + 3] = static_cast<std::uint8_t>(std::clamp(std::lround(alpha * 255.0f), 0l, 255l));
+        }
+    }
+    glGenTextures(1, &coronaFallbackTexture.id);
+    if (coronaFallbackTexture.id == 0)
+    {
+        return nullptr;
+    }
+    coronaFallbackTexture.hasAlpha = true;
+    glBindTexture(GL_TEXTURE_2D, coronaFallbackTexture.id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, CoronaClampToEdge);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, CoronaClampToEdge);
+    return &coronaFallbackTexture;
+}
+
+void OpenGLRenderer::DrawModel(const ModelData& model, ViewMode viewMode, const TxdData* textureDictionary,
+                               float nightWeight) const
+{
+    glPolygonMode(GL_FRONT_AND_BACK, viewMode == ViewMode::Wireframe ? GL_LINE : GL_FILL);
+
+    ForEachGeometry(model, [&](const Geometry& geometry, const Mat4& transform, bool flash) {
+        if (ShowGeometry(geometry, flash, viewMode, textureDictionary))
+        {
+            DrawGeometry(geometry, transform, textureDictionary, nightWeight, viewMode);
+        }
+    });
+}
+
+void OpenGLRenderer::DrawGeometry(const Geometry& geometry, const Mat4& transform,
+                                  const TxdData* textureDictionary, float nightWeight,
+                                  ViewMode viewMode) const
 {
     glPushMatrix();
     glMultMatrixf(transform.m);
 
     if (geometry.materials.empty())
     {
-        DrawMaterialTriangles(
-            geometry,
-            nullptr,
-            std::numeric_limits<std::uint16_t>::max(),
-            nullptr,
-            showNightVertexColors);
+        DrawMaterialTriangles(geometry, transform, nullptr, std::numeric_limits<std::uint16_t>::max(), nullptr,
+                              nightWeight, viewMode);
     }
     else
     {
-        for (std::size_t materialIndex = 0;
-             materialIndex < geometry.materials.size();
-             ++materialIndex)
+        for (std::size_t materialIndex = 0; materialIndex < geometry.materials.size(); ++materialIndex)
         {
             const MaterialInfo& material = geometry.materials[materialIndex];
-            const TxdTextureInfo* sourceTexture = FindTexture(
-                textureDictionary,
-                material.textureName);
+            const TxdTextureInfo* sourceTexture = FindTexture(textureDictionary, material.textureName);
 
             const UploadedTexture* uploadedTexture =
-                sourceTexture != nullptr
-                    ? UploadTexture(*sourceTexture)
-                    : nullptr;
+                sourceTexture != nullptr ? UploadTexture(*sourceTexture) : nullptr;
 
-            DrawMaterialTriangles(
-                geometry,
-                &material,
-                static_cast<std::uint16_t>(materialIndex),
-                uploadedTexture,
-                showNightVertexColors);
+            DrawMaterialTriangles(geometry, transform, &material, static_cast<std::uint16_t>(materialIndex),
+                                  uploadedTexture, nightWeight, viewMode);
         }
 
-        DrawMaterialTriangles(
-            geometry,
-            nullptr,
-            std::numeric_limits<std::uint16_t>::max(),
-            nullptr,
-            showNightVertexColors);
+        DrawMaterialTriangles(geometry, transform, nullptr, std::numeric_limits<std::uint16_t>::max(), nullptr,
+                              nightWeight, viewMode);
     }
 
     glDisable(GL_TEXTURE_2D);
@@ -783,36 +462,15 @@ void OpenGLRenderer::DrawGeometry(
     glPopMatrix();
 }
 
-const TxdTextureInfo* OpenGLRenderer::FindTexture(
-    const TxdData* textureDictionary,
-    const std::string& name) const
-{
-    if (textureDictionary == nullptr || name.empty())
-    {
-        return nullptr;
-    }
-
-    const std::string wantedName = NormalizeTextureName(name);
-    for (const TxdTextureInfo& texture : textureDictionary->textures)
-    {
-        if (NormalizeTextureName(texture.name) == wantedName)
-        {
-            return &texture;
-        }
-    }
-
-    return nullptr;
-}
-
-const OpenGLRenderer::UploadedTexture* OpenGLRenderer::UploadTexture(
-    const TxdTextureInfo& texture) const
+const OpenGLRenderer::UploadedTexture* OpenGLRenderer::UploadTexture(const TxdTextureInfo& texture,
+                                                                     bool preserveAlpha) const
 {
     if (texture.mipLevels.empty() || !texture.decodeError.empty())
     {
         return nullptr;
     }
 
-    const std::string key = NormalizeTextureName(texture.name);
+    const std::string key = (preserveAlpha ? "corona:" : "material:") + NormalizeTextureName(texture.name);
     const auto existing = uploadedTextures.find(key);
     if (existing != uploadedTextures.end())
     {
@@ -820,7 +478,7 @@ const OpenGLRenderer::UploadedTexture* OpenGLRenderer::UploadTexture(
     }
 
     UploadedTexture uploaded{};
-    uploaded.hasAlpha = texture.sampPreviewUsesAlpha;
+    uploaded.hasAlpha = preserveAlpha ? texture.hasAlpha : texture.sampPreviewUsesAlpha;
     glGenTextures(1, &uploaded.id);
     if (uploaded.id == 0)
     {
@@ -830,36 +488,24 @@ const OpenGLRenderer::UploadedTexture* OpenGLRenderer::UploadTexture(
     glBindTexture(GL_TEXTURE_2D, uploaded.id);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-    for (std::size_t levelIndex = 0;
-         levelIndex < texture.mipLevels.size();
-         ++levelIndex)
+    for (std::size_t levelIndex = 0; levelIndex < texture.mipLevels.size(); ++levelIndex)
     {
         const TxdMipLevel& mip = texture.mipLevels[levelIndex];
         const std::uint8_t* pixelData = mip.rgbaPixels.data();
         std::vector<std::uint8_t> forcedOpaquePixels;
 
-        if (texture.hasAlpha && !texture.sampPreviewUsesAlpha)
+        if (!preserveAlpha && texture.hasAlpha && !texture.sampPreviewUsesAlpha)
         {
             forcedOpaquePixels = mip.rgbaPixels;
-            for (std::size_t alphaOffset = 3;
-                 alphaOffset < forcedOpaquePixels.size();
-                 alphaOffset += 4)
+            for (std::size_t alphaOffset = 3; alphaOffset < forcedOpaquePixels.size(); alphaOffset += 4)
             {
                 forcedOpaquePixels[alphaOffset] = 255;
             }
             pixelData = forcedOpaquePixels.data();
         }
 
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            static_cast<GLint>(levelIndex),
-            GL_RGBA,
-            mip.width,
-            mip.height,
-            0,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            pixelData);
+        glTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(levelIndex), GL_RGBA, mip.width, mip.height, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, pixelData);
     }
 
     const std::uint32_t filterMode = texture.filterAddressing & 0xFF;
@@ -875,39 +521,67 @@ const OpenGLRenderer::UploadedTexture* OpenGLRenderer::UploadTexture(
     else if (hasMipmaps)
     {
         minimumFilter =
-            filterMode == 3 || filterMode == 5
-                ? GL_LINEAR_MIPMAP_NEAREST
-                : GL_LINEAR_MIPMAP_LINEAR;
+            filterMode == 3 || filterMode == 5 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR;
     }
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minimumFilter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magnificationFilter);
-    glTexParameteri(
-        GL_TEXTURE_2D,
-        GL_TEXTURE_WRAP_S,
-        TextureWrapMode((texture.filterAddressing >> 8) & 0x0F));
-    glTexParameteri(
-        GL_TEXTURE_2D,
-        GL_TEXTURE_WRAP_T,
-        TextureWrapMode((texture.filterAddressing >> 12) & 0x0F));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+                    preserveAlpha ? CoronaClampToEdge
+                                  : TextureWrapMode((texture.filterAddressing >> 8) & 0x0F));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+                    preserveAlpha ? CoronaClampToEdge
+                                  : TextureWrapMode((texture.filterAddressing >> 12) & 0x0F));
 
     const auto inserted = uploadedTextures.emplace(key, uploaded);
     return &inserted.first->second;
 }
 
-void OpenGLRenderer::DrawMaterialTriangles(
-    const Geometry& geometry,
-    const MaterialInfo* material,
-    std::uint16_t materialIndex,
-    const UploadedTexture* texture,
-    bool showNightVertexColors) const
+const OpenGLRenderer::UploadedTexture* OpenGLRenderer::MissingMaterialTexture() const
 {
-    const bool hasTexture = texture != nullptr && texture->id != 0;
-
-    auto triangleUsesRequestedMaterial = [&](const Triangle& triangle)
+    if (missingMaterialTexture.id != 0)
     {
-        const bool unassignedMaterial =
-            triangle.materialIndex >= geometry.materials.size();
+        return &missingMaterialTexture;
+    }
+
+    static constexpr std::uint8_t pixels[] = {160, 64, 255, 255, 0,   0,  0,   255,
+                                              0,   0,  0,   255, 160, 64, 255, 255};
+
+    glGenTextures(1, &missingMaterialTexture.id);
+    if (missingMaterialTexture.id == 0)
+    {
+        return nullptr;
+    }
+
+    missingMaterialTexture.hasAlpha = false;
+    glBindTexture(GL_TEXTURE_2D, missingMaterialTexture.id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+    return &missingMaterialTexture;
+}
+
+void OpenGLRenderer::DrawMaterialTriangles(const Geometry& geometry, const Mat4& transform, const MaterialInfo* material,
+                                           std::uint16_t materialIndex, const UploadedTexture* texture,
+                                           float nightWeight, ViewMode viewMode) const
+{
+    const bool useTexture = viewMode == ViewMode::Material || viewMode == ViewMode::Render;
+    const bool useMaterialColor = viewMode == ViewMode::Material || viewMode == ViewMode::Render;
+    const bool useVertexColor =
+        viewMode == ViewMode::Solid || viewMode == ViewMode::Material || viewMode == ViewMode::Render;
+    const bool hasTexture = useTexture && texture != nullptr && texture->id != 0;
+    const bool useMissingTextureFallback = (viewMode == ViewMode::Material || viewMode == ViewMode::Render) &&
+                                           material != nullptr && !material->textureName.empty() &&
+                                           !hasTexture;
+    const UploadedTexture* missingTexture = useMissingTextureFallback ? MissingMaterialTexture() : nullptr;
+    const bool hasMissingTexture = missingTexture != nullptr && missingTexture->id != 0;
+
+    auto triangleUsesRequestedMaterial = [&](const Triangle& triangle) {
+        const bool unassignedMaterial = triangle.materialIndex >= geometry.materials.size();
 
         if (materialIndex == std::numeric_limits<std::uint16_t>::max())
         {
@@ -917,11 +591,8 @@ void OpenGLRenderer::DrawMaterialTriangles(
         return triangle.materialIndex == materialIndex;
     };
 
-    const std::vector<Color4>& vertexColors =
-        showNightVertexColors &&
-        geometry.nightColors.size() == geometry.vertices.size()
-            ? geometry.nightColors
-            : geometry.colors;
+    std::vector<Color4> mixed;
+    const auto& vertexColors = Prelight(geometry, nightWeight, mixed);
 
     bool hasVertexAlpha = false;
     for (const Triangle& triangle : geometry.triangles)
@@ -931,16 +602,11 @@ void OpenGLRenderer::DrawMaterialTriangles(
             continue;
         }
 
-        const std::uint32_t indices[3] = {
-            triangle.a,
-            triangle.b,
-            triangle.c
-        };
+        const std::uint32_t indices[3] = {triangle.a, triangle.b, triangle.c};
 
         for (const std::uint32_t index : indices)
         {
-            if (index < vertexColors.size() &&
-                vertexColors[index].a < 255)
+            if (index < vertexColors.size() && vertexColors[index].a < 255)
             {
                 hasVertexAlpha = true;
                 break;
@@ -953,16 +619,21 @@ void OpenGLRenderer::DrawMaterialTriangles(
         }
     }
 
-    const bool transparent =
-        (hasTexture && texture->hasAlpha) ||
-        (material != nullptr && material->color.a < 255) ||
-        hasVertexAlpha;
+    const bool transparent = (hasTexture && texture->hasAlpha) ||
+                             (useMaterialColor && material != nullptr && material->color.a < 255) ||
+                             (useVertexColor && hasVertexAlpha);
 
     if (hasTexture)
     {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, texture->id);
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    }
+    else if (hasMissingTexture)
+    {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, missingTexture->id);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
     }
     else
     {
@@ -991,12 +662,6 @@ void OpenGLRenderer::DrawMaterialTriangles(
         glDepthMask(GL_TRUE);
     }
 
-    auto multiplyChannel = [](std::uint8_t left, std::uint8_t right)
-    {
-        return static_cast<std::uint8_t>(
-            (static_cast<unsigned int>(left) * right + 127) / 255);
-    };
-
     glBegin(GL_TRIANGLES);
 
     for (const Triangle& triangle : geometry.triangles)
@@ -1006,41 +671,23 @@ void OpenGLRenderer::DrawMaterialTriangles(
             continue;
         }
 
-        if (triangle.a >= geometry.vertices.size() ||
-            triangle.b >= geometry.vertices.size() ||
+        if (triangle.a >= geometry.vertices.size() || triangle.b >= geometry.vertices.size() ||
             triangle.c >= geometry.vertices.size())
         {
             continue;
         }
 
-        const std::uint32_t indices[3] = {
-            triangle.a,
-            triangle.b,
-            triangle.c
-        };
+        const std::uint32_t indices[3] = {triangle.a, triangle.b, triangle.c};
 
         for (std::uint32_t index : indices)
         {
-            Color4 color{255, 255, 255, 255};
-
-            if (index < vertexColors.size())
+            Color4 color =
+                VertexColor(vertexColors, index, material, viewMode, nightWeight, useMissingTextureFallback);
+            if (viewMode == ViewMode::Solid && vertexColors.empty() && index < geometry.normals.size())
             {
-                color = vertexColors[index];
+                color = Scene::SolidShade(transform, geometry.normals[index]);
             }
-
-            if (material != nullptr)
-            {
-                color.r = multiplyChannel(color.r, material->color.r);
-                color.g = multiplyChannel(color.g, material->color.g);
-                color.b = multiplyChannel(color.b, material->color.b);
-                color.a = multiplyChannel(color.a, material->color.a);
-            }
-
-            glColor4ub(
-                color.r,
-                color.g,
-                color.b,
-                color.a);
+            glColor4ub(color.r, color.g, color.b, color.a);
 
             if (index < geometry.normals.size())
             {
@@ -1048,10 +695,11 @@ void OpenGLRenderer::DrawMaterialTriangles(
                 glNormal3f(normal.x, normal.y, normal.z);
             }
 
-            if (hasTexture && index < geometry.texCoords.size())
+            if ((hasTexture || hasMissingTexture) && index < geometry.texCoords.size())
             {
                 const Vec2& texCoord = geometry.texCoords[index];
-                glTexCoord2f(texCoord.x, texCoord.y);
+                const float scale = hasMissingTexture ? 4.0f : 1.0f;
+                glTexCoord2f(texCoord.x * scale, texCoord.y * scale);
             }
 
             const Vec3& vertex = geometry.vertices[index];
@@ -1070,6 +718,12 @@ void OpenGLRenderer::InvalidateTextures()
 
 void OpenGLRenderer::ReleaseTextures()
 {
+    if (coronaFallbackTexture.id != 0)
+    {
+        glDeleteTextures(1, &coronaFallbackTexture.id);
+        coronaFallbackTexture = {};
+    }
+
     for (const auto& entry : uploadedTextures)
     {
         if (entry.second.id != 0)
@@ -1079,242 +733,26 @@ void OpenGLRenderer::ReleaseTextures()
     }
 
     uploadedTextures.clear();
-}
 
-void OpenGLRenderer::DrawCollision(
-    const CollisionData& collision,
-    const ModelData& model) const
-{
-    if (collision.mode == CollisionMode::Empty)
+    if (missingMaterialTexture.id != 0)
     {
-        return;
-    }
-
-    glDisable(GL_TEXTURE_2D);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_FOG);
-    glDisable(GL_ALPHA_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glDisable(GL_LINE_SMOOTH);
-
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDepthMask(GL_FALSE);
-
-    glDepthRange(0.0, 0.9975);
-
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glLineWidth(1.35f);
-    glColor4ub(222, 30, 48, 255);
-
-    if (collision.mode == CollisionMode::MeshFaces)
-    {
-        DrawMeshCollision(model);
-    }
-    else
-    {
-        DrawFlatCollision(collision);
-    }
-
-    glDepthRange(0.0, 1.0);
-    glDepthMask(GL_TRUE);
-    glLineWidth(1.0f);
-}
-
-void OpenGLRenderer::DrawMeshCollision(
-    const ModelData& model) const
-{
-    if (!model.atomics.empty())
-    {
-        for (const Atomic& atomic : model.atomics)
-        {
-            if (atomic.geometryIndex < 0 ||
-                static_cast<std::size_t>(
-                    atomic.geometryIndex) >=
-                    model.geometries.size())
-            {
-                continue;
-            }
-
-            Mat4 transform{};
-
-            if (atomic.frameIndex >= 0 &&
-                static_cast<std::size_t>(
-                    atomic.frameIndex) <
-                    model.frames.size())
-            {
-                transform =
-                    model.frames[
-                        static_cast<std::size_t>(
-                            atomic.frameIndex)]
-                        .worldTransform;
-            }
-
-            DrawGeometryCollision(
-                model.geometries[
-                    static_cast<std::size_t>(
-                        atomic.geometryIndex)],
-                transform);
-        }
-
-        return;
-    }
-
-    Mat4 identity{};
-
-    for (const Geometry& geometry : model.geometries)
-    {
-        DrawGeometryCollision(
-            geometry,
-            identity);
+        glDeleteTextures(1, &missingMaterialTexture.id);
+        missingMaterialTexture = {};
     }
 }
 
-void OpenGLRenderer::DrawGeometryCollision(
-    const Geometry& geometry,
-    const Mat4& transform) const
+void OpenGLRenderer::DrawGrid(float extent, float step) const
 {
-    std::unordered_set<Edge, EdgeHash> edges;
-    edges.reserve(geometry.triangles.size() * 3);
-
-    for (const Triangle& triangle : geometry.triangles)
-    {
-        if (triangle.a >= geometry.vertices.size() ||
-            triangle.b >= geometry.vertices.size() ||
-            triangle.c >= geometry.vertices.size())
-        {
-            continue;
-        }
-
-        const Vec3& a =
-            geometry.vertices[triangle.a];
-
-        const Vec3& b =
-            geometry.vertices[triangle.b];
-
-        const Vec3& c =
-            geometry.vertices[triangle.c];
-
-        if (!IsUsableTriangle(a, b, c))
-        {
-            continue;
-        }
-
-        edges.insert(MakeEdge(
-            triangle.a,
-            triangle.b));
-
-        edges.insert(MakeEdge(
-            triangle.b,
-            triangle.c));
-
-        edges.insert(MakeEdge(
-            triangle.c,
-            triangle.a));
-    }
-
-    if (edges.empty())
-    {
-        return;
-    }
-
-    glPushMatrix();
-    glMultMatrixf(transform.m);
-
-    glBegin(GL_LINES);
-
-    for (const Edge& edge : edges)
-    {
-        const Vec3& a =
-            geometry.vertices[edge.first];
-
-        const Vec3& b =
-            geometry.vertices[edge.second];
-
-        glVertex3f(a.x, a.y, a.z);
-        glVertex3f(b.x, b.y, b.z);
-    }
-
-    glEnd();
-    glPopMatrix();
-}
-
-void OpenGLRenderer::DrawFlatCollision(
-    const CollisionData& collision) const
-{
-    if (collision.vertices.empty() ||
-        collision.faces.empty())
-    {
-        return;
-    }
-
-    std::unordered_set<Edge, EdgeHash> edges;
-    edges.reserve(collision.faces.size() * 3);
-
-    for (const CollisionFace& face : collision.faces)
-    {
-        if (face.a >= collision.vertices.size() ||
-            face.b >= collision.vertices.size() ||
-            face.c >= collision.vertices.size())
-        {
-            continue;
-        }
-
-        const Vec3& a =
-            collision.vertices[face.a];
-
-        const Vec3& b =
-            collision.vertices[face.b];
-
-        const Vec3& c =
-            collision.vertices[face.c];
-
-        if (!IsUsableTriangle(a, b, c))
-        {
-            continue;
-        }
-
-        edges.insert(MakeEdge(face.a, face.b));
-        edges.insert(MakeEdge(face.b, face.c));
-        edges.insert(MakeEdge(face.c, face.a));
-    }
-
-    glBegin(GL_LINES);
-
-    for (const Edge& edge : edges)
-    {
-        const Vec3& a =
-            collision.vertices[edge.first];
-
-        const Vec3& b =
-            collision.vertices[edge.second];
-
-        glVertex3f(a.x, a.y, a.z);
-        glVertex3f(b.x, b.y, b.z);
-    }
-
-    glEnd();
-}
-
-void OpenGLRenderer::DrawGrid(
-    float extent,
-    float step) const
-{
-    const int lineCount =
-        static_cast<int>(extent / step);
+    const int lineCount = static_cast<int>(extent / step);
 
     glLineWidth(1.0f);
     glColor4ub(120, 116, 145, 255);
 
     glBegin(GL_LINES);
 
-    for (int index = -lineCount;
-         index <= lineCount;
-         ++index)
+    for (int index = -lineCount; index <= lineCount; ++index)
     {
-        const float coordinate =
-            static_cast<float>(index) * step;
+        const float coordinate = static_cast<float>(index) * step;
 
         glVertex3f(-extent, coordinate, 0.0f);
         glVertex3f(extent, coordinate, 0.0f);
@@ -1341,4 +779,21 @@ void OpenGLRenderer::DrawGrid(
     glVertex3f(0.0f, 0.0f, extent);
 
     glEnd();
+}
+
+void Camera::ApplyView() const
+{
+    Vec3 forward{};
+    Vec3 right{};
+    Vec3 up{};
+
+    CalculateBasis(forward, right, up);
+
+    const Vec3 eye = target - forward * distance;
+
+    const float viewMatrix[16] = {right.x, up.x, -forward.x, 0.0f, right.y, up.y, -forward.y, 0.0f,
+                                  right.z, up.z, -forward.z, 0.0f, 0.0f,    0.0f, 0.0f,       1.0f};
+
+    glMultMatrixf(viewMatrix);
+    glTranslatef(-eye.x, -eye.y, -eye.z);
 }

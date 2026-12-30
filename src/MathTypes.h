@@ -48,11 +48,7 @@ inline float Dot(const Vec3& a, const Vec3& b)
 
 inline Vec3 Cross(const Vec3& a, const Vec3& b)
 {
-    return {
-        a.y * b.z - a.z * b.y,
-        a.z * b.x - a.x * b.z,
-        a.x * b.y - a.y * b.x
-    };
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
 inline float Length(const Vec3& value)
@@ -80,12 +76,8 @@ struct Color4
 
 struct Mat4
 {
-    float m[16] = {
-        1.0f, 0.0f, 0.0f, 0.0f,
-        0.0f, 1.0f, 0.0f, 0.0f,
-        0.0f, 0.0f, 1.0f, 0.0f,
-        0.0f, 0.0f, 0.0f, 1.0f
-    };
+    float m[16] = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+                   0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
 };
 
 inline Mat4 Multiply(const Mat4& a, const Mat4& b)
@@ -96,10 +88,8 @@ inline Mat4 Multiply(const Mat4& a, const Mat4& b)
         for (int row = 0; row < 4; ++row)
         {
             result.m[column * 4 + row] =
-                a.m[0 * 4 + row] * b.m[column * 4 + 0] +
-                a.m[1 * 4 + row] * b.m[column * 4 + 1] +
-                a.m[2 * 4 + row] * b.m[column * 4 + 2] +
-                a.m[3 * 4 + row] * b.m[column * 4 + 3];
+                a.m[0 * 4 + row] * b.m[column * 4 + 0] + a.m[1 * 4 + row] * b.m[column * 4 + 1] +
+                a.m[2 * 4 + row] * b.m[column * 4 + 2] + a.m[3 * 4 + row] * b.m[column * 4 + 3];
         }
     }
     return result;
@@ -107,26 +97,18 @@ inline Mat4 Multiply(const Mat4& a, const Mat4& b)
 
 inline Vec3 TransformPoint(const Mat4& matrix, const Vec3& value)
 {
-    return {
-        matrix.m[0] * value.x + matrix.m[4] * value.y + matrix.m[8] * value.z + matrix.m[12],
-        matrix.m[1] * value.x + matrix.m[5] * value.y + matrix.m[9] * value.z + matrix.m[13],
-        matrix.m[2] * value.x + matrix.m[6] * value.y + matrix.m[10] * value.z + matrix.m[14]
-    };
+    return {matrix.m[0] * value.x + matrix.m[4] * value.y + matrix.m[8] * value.z + matrix.m[12],
+            matrix.m[1] * value.x + matrix.m[5] * value.y + matrix.m[9] * value.z + matrix.m[13],
+            matrix.m[2] * value.x + matrix.m[6] * value.y + matrix.m[10] * value.z + matrix.m[14]};
 }
 
 struct Bounds
 {
-    Vec3 minimum = {
-        std::numeric_limits<float>::max(),
-        std::numeric_limits<float>::max(),
-        std::numeric_limits<float>::max()
-    };
+    Vec3 minimum = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+                    std::numeric_limits<float>::max()};
 
-    Vec3 maximum = {
-        -std::numeric_limits<float>::max(),
-        -std::numeric_limits<float>::max(),
-        -std::numeric_limits<float>::max()
-    };
+    Vec3 maximum = {-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(),
+                    -std::numeric_limits<float>::max()};
 
     bool valid = false;
 

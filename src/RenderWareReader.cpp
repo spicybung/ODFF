@@ -1,3 +1,4 @@
+#include "Scene.h"
 #include "RenderWareReader.h"
 
 #include <algorithm>
@@ -38,21 +39,14 @@ namespace
 
     std::string NormalizeName(std::string value)
     {
-        std::transform(
-            value.begin(),
-            value.end(),
-            value.begin(),
-            [](unsigned char character)
-            {
-                return static_cast<char>(std::tolower(character));
-            });
+        std::transform(value.begin(), value.end(), value.begin(),
+                       [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
         return value;
     }
 
     bool IsTrafficLightSignature(const ModelData& model)
     {
-        if (model.omniLightCount != 6 ||
-            model.effect2dCount != 6)
+        if (model.omniLightCount != 6 || model.effect2dCount != 6)
         {
             return false;
         }
@@ -97,18 +91,11 @@ namespace
             }
         }
 
-        return
-            hasTrafficTexture &&
-            redCount == 2 &&
-            amberCount == 2 &&
-            greenCount == 2;
+        return hasTrafficTexture && redCount == 2 && amberCount == 2 && greenCount == 2;
     }
 }
 
-RenderWareReader::BinaryReader::BinaryReader(std::vector<std::uint8_t> bytes)
-    : data(std::move(bytes))
-{
-}
+RenderWareReader::BinaryReader::BinaryReader(std::vector<std::uint8_t> bytes) : data(std::move(bytes)) {}
 
 bool RenderWareReader::BinaryReader::CanRead(std::size_t count) const
 {
@@ -156,8 +143,7 @@ std::uint16_t RenderWareReader::BinaryReader::ReadU16()
     }
 
     const std::uint16_t value =
-        static_cast<std::uint16_t>(data[position]) |
-        static_cast<std::uint16_t>(data[position + 1] << 8);
+        static_cast<std::uint16_t>(data[position]) | static_cast<std::uint16_t>(data[position + 1] << 8);
 
     position += 2;
     return value;
@@ -170,11 +156,10 @@ std::uint32_t RenderWareReader::BinaryReader::ReadU32()
         throw std::runtime_error("Unexpected end of file");
     }
 
-    const std::uint32_t value =
-        static_cast<std::uint32_t>(data[position]) |
-        (static_cast<std::uint32_t>(data[position + 1]) << 8) |
-        (static_cast<std::uint32_t>(data[position + 2]) << 16) |
-        (static_cast<std::uint32_t>(data[position + 3]) << 24);
+    const std::uint32_t value = static_cast<std::uint32_t>(data[position]) |
+                                (static_cast<std::uint32_t>(data[position + 1]) << 8) |
+                                (static_cast<std::uint32_t>(data[position + 2]) << 16) |
+                                (static_cast<std::uint32_t>(data[position + 3]) << 24);
 
     position += 4;
     return value;
@@ -213,18 +198,14 @@ std::vector<std::uint8_t> RenderWareReader::BinaryReader::ReadBytes(std::size_t 
         throw std::runtime_error("Unexpected end of file");
     }
 
-    std::vector<std::uint8_t> result(
-        data.begin() + static_cast<std::ptrdiff_t>(position),
-        data.begin() + static_cast<std::ptrdiff_t>(position + count));
+    std::vector<std::uint8_t> result(data.begin() + static_cast<std::ptrdiff_t>(position),
+                                     data.begin() + static_cast<std::ptrdiff_t>(position + count));
 
     position += count;
     return result;
 }
 
-
-bool RenderWareReader::ValidateDff(
-    const std::filesystem::path& path,
-    DffValidationResult& result)
+bool RenderWareReader::ValidateDff(const std::filesystem::path& path, DffValidationResult& result)
 {
     result = {};
 
@@ -237,32 +218,42 @@ bool RenderWareReader::ValidateDff(
 
     const std::istreambuf_iterator<char> begin(stream);
     const std::istreambuf_iterator<char> end;
-    std::vector<std::uint8_t> bytes(begin, end);
-
-    auto readU32At = [&](std::size_t offset, std::uint32_t& value) -> bool
+    const std::vector<std::uint8_t> bytes(begin, end);
+    if (stream.bad())
     {
-        if (offset + 4 > bytes.size())
+        result.error = "Could not read the complete DFF file.";
+        return false;
+    }
+    return ValidateBytes(bytes, result);
+}
+
+bool RenderWareReader::ValidateBytes(const std::vector<std::uint8_t>& bytes, DffValidationResult& result)
+{
+    result = {};
+
+    auto readU32At = [&](std::size_t offset, std::uint32_t& value) -> bool {
+        if (offset > bytes.size() || bytes.size() - offset < 4)
         {
             return false;
         }
 
-        value =
-            static_cast<std::uint32_t>(bytes[offset]) |
-            (static_cast<std::uint32_t>(bytes[offset + 1]) << 8) |
-            (static_cast<std::uint32_t>(bytes[offset + 2]) << 16) |
-            (static_cast<std::uint32_t>(bytes[offset + 3]) << 24);
+        value = static_cast<std::uint32_t>(bytes[offset]) |
+                (static_cast<std::uint32_t>(bytes[offset + 1]) << 8) |
+                (static_cast<std::uint32_t>(bytes[offset + 2]) << 16) |
+                (static_cast<std::uint32_t>(bytes[offset + 3]) << 24);
         return true;
     };
 
-    auto readHeader = [&](std::size_t offset, ChunkHeader& header) -> bool
-    {
+    auto readHeader = [&](std::size_t offset, ChunkHeader& header) -> bool {
+        if (offset > bytes.size() || bytes.size() - offset < 12)
+        {
+            return false;
+        }
         std::uint32_t type = 0;
         std::uint32_t length = 0;
         std::uint32_t version = 0;
 
-        if (!readU32At(offset, type) ||
-            !readU32At(offset + 4, length) ||
-            !readU32At(offset + 8, version))
+        if (!readU32At(offset, type) || !readU32At(offset + 4, length) || !readU32At(offset + 8, version))
         {
             return false;
         }
@@ -306,8 +297,7 @@ bool RenderWareReader::ValidateDff(
     bool foundClumpStruct = false;
     std::size_t directAtomicCount = 0;
 
-    auto validateExtension = [&](const ChunkHeader& extension) -> bool
-    {
+    auto validateExtension = [&](const ChunkHeader& extension) -> bool {
         std::size_t position = extension.dataOffset;
 
         while (position < extension.endOffset)
@@ -332,9 +322,13 @@ bool RenderWareReader::ValidateDff(
         return position == extension.endOffset;
     };
 
-    std::function<bool(const ChunkHeader&)> scanContainer;
-    scanContainer = [&](const ChunkHeader& container) -> bool
-    {
+    std::function<bool(const ChunkHeader&, unsigned int)> scanContainer;
+    scanContainer = [&](const ChunkHeader& container, unsigned int depth) -> bool {
+        if (depth > 64)
+        {
+            result.error = "The DFF chunk nesting is too deep.";
+            return false;
+        }
         std::size_t position = container.dataOffset;
 
         while (position < container.endOffset)
@@ -377,16 +371,12 @@ bool RenderWareReader::ValidateDff(
             else
             {
                 const bool childIsContainer =
-                    child.type == ChunkClump ||
-                    child.type == ChunkFrameList ||
-                    child.type == ChunkGeometryList ||
-                    child.type == ChunkGeometry ||
-                    child.type == ChunkMaterialList ||
-                    child.type == ChunkMaterial ||
-                    child.type == ChunkTexture ||
-                    child.type == ChunkAtomic;
+                    child.type == ChunkClump || child.type == ChunkFrameList ||
+                    child.type == ChunkGeometryList || child.type == ChunkGeometry ||
+                    child.type == ChunkMaterialList || child.type == ChunkMaterial ||
+                    child.type == ChunkTexture || child.type == ChunkAtomic || child.type == ChunkLight;
 
-                if (childIsContainer && !scanContainer(child))
+                if (childIsContainer && !scanContainer(child, depth + 1))
                 {
                     return false;
                 }
@@ -398,7 +388,7 @@ bool RenderWareReader::ValidateDff(
         return position == container.endOffset;
     };
 
-    if (!scanContainer(root))
+    if (!scanContainer(root, 0))
     {
         return false;
     }
@@ -414,8 +404,7 @@ bool RenderWareReader::ValidateDff(
     if (!result.atomicsValid)
     {
         std::ostringstream message;
-        message << "Clump declares " << declaredAtomicCount
-                << " atomics, but " << directAtomicCount
+        message << "Clump declares " << declaredAtomicCount << " atomics, but " << directAtomicCount
                 << " Atomic chunks were found.";
         result.error = message.str();
         return false;
@@ -425,11 +414,9 @@ bool RenderWareReader::ValidateDff(
 
     ModelData parsedModel{};
     std::string parseError;
-    if (!LoadDff(path, parsedModel, parseError))
+    if (!LoadBytes(bytes, parsedModel, parseError))
     {
-        result.error = parseError.empty()
-            ? "RenderWare parser rejected the DFF."
-            : parseError;
+        result.error = parseError.empty() ? "RenderWare parser rejected the DFF." : parseError;
         return false;
     }
 
@@ -450,41 +437,107 @@ bool RenderWareReader::LoadDff(const std::filesystem::path& path, ModelData& mod
 
         const std::istreambuf_iterator<char> begin(stream);
         const std::istreambuf_iterator<char> end;
-        std::vector<std::uint8_t> bytes(begin, end);
+        const std::vector<std::uint8_t> bytes(begin, end);
+        if (stream.bad())
+        {
+            error = "Could not read the complete DFF file.";
+            return false;
+        }
+        return LoadBytes(bytes, model, error);
+    }
+    catch (const std::exception& exception)
+    {
+        error = exception.what();
+        return false;
+    }
+}
 
-        BinaryReader reader(std::move(bytes));
+bool RenderWareReader::LoadBytes(const std::vector<std::uint8_t>& bytes, ModelData& model, std::string& error)
+{
+    try
+    {
+        BinaryReader reader(bytes);
         ChunkHeader root{};
-
         if (!ReadChunkHeader(reader, root) || root.type != ChunkClump)
         {
-            error = "The file does not begin with a RenderWare clump chunk.";
+            error = "The file does not begin with a complete RenderWare clump chunk.";
             return false;
         }
 
-        model = {};
-        model.renderWareVersion = root.version;
-
-        if (!ParseClump(reader, root, model, error))
-        {
-            return false;
-        }
-
-        for (const Geometry& geometry : model.geometries)
-        {
-            model.effect2dCount += geometry.effects2d.size();
-            model.omniLightCount += static_cast<std::size_t>(std::count_if(
-                geometry.effects2d.begin(),
-                geometry.effects2d.end(),
-                [](const Effect2D& effect)
+        std::function<bool(const ChunkHeader&, unsigned int)> validateContainer;
+        validateContainer = [&](const ChunkHeader& container, unsigned int depth) -> bool {
+            if (depth > 64)
+            {
+                error = "The DFF chunk nesting is too deep.";
+                return false;
+            }
+            std::size_t cursor = container.dataOffset;
+            while (cursor < container.endOffset)
+            {
+                if (container.endOffset - cursor < 12)
                 {
-                    return effect.type == 0;
-                }));
+                    error = "A DFF container has an incomplete child header.";
+                    return false;
+                }
+                reader.Seek(cursor);
+                ChunkHeader child{};
+                if (!ReadChunkHeader(reader, child) || child.endOffset > container.endOffset)
+                {
+                    error = "A DFF child chunk extends beyond its parent.";
+                    return false;
+                }
+                const bool childIsContainer =
+                    child.type == ChunkClump || child.type == ChunkFrameList ||
+                    child.type == ChunkGeometryList || child.type == ChunkGeometry ||
+                    child.type == ChunkMaterialList || child.type == ChunkMaterial ||
+                    child.type == ChunkTexture || child.type == ChunkAtomic || child.type == ChunkLight ||
+                    child.type == ChunkExtension;
+                if (container.type != ChunkExtension && childIsContainer &&
+                    !validateContainer(child, depth + 1))
+                {
+                    return false;
+                }
+                cursor = child.endOffset;
+            }
+            return true;
+        };
+        if (!validateContainer(root, 0))
+        {
+            return false;
         }
 
-        model.trafficLightSignature = IsTrafficLightSignature(model);
+        ModelData parsedModel{};
+        parsedModel.renderWareVersion = root.version;
+        if (!ParseClump(reader, root, parsedModel, error))
+        {
+            return false;
+        }
 
-        BuildWorldTransforms(model);
-        BuildBounds(model);
+        for (const Atomic& atomic : parsedModel.atomics)
+        {
+            if (atomic.frameIndex < 0 ||
+                static_cast<std::size_t>(atomic.frameIndex) >= parsedModel.frames.size() ||
+                atomic.geometryIndex < 0 ||
+                static_cast<std::size_t>(atomic.geometryIndex) >= parsedModel.geometries.size())
+            {
+                error = "An atomic references a frame or geometry outside the model.";
+                return false;
+            }
+        }
+
+        for (const Geometry& geometry : parsedModel.geometries)
+        {
+            parsedModel.effect2dCount += geometry.effects2d.size();
+            parsedModel.omniLightCount += static_cast<std::size_t>(
+                std::count_if(geometry.effects2d.begin(), geometry.effects2d.end(),
+                              [](const Effect2D& effect) { return effect.type == 0; }));
+        }
+
+        parsedModel.trafficLightSignature = IsTrafficLightSignature(parsedModel);
+        BuildWorldTransforms(parsedModel);
+        BuildBounds(parsedModel);
+        model = std::move(parsedModel);
+        error.clear();
         return true;
     }
     catch (const std::exception& exception)
@@ -515,11 +568,8 @@ bool RenderWareReader::ReadChunkHeader(BinaryReader& reader, ChunkHeader& header
     return true;
 }
 
-bool RenderWareReader::FindChildChunk(
-    BinaryReader& reader,
-    std::size_t parentEnd,
-    std::uint32_t wantedType,
-    ChunkHeader& result)
+bool RenderWareReader::FindChildChunk(BinaryReader& reader, std::size_t parentEnd, std::uint32_t wantedType,
+                                      ChunkHeader& result)
 {
     while (reader.Position() + 12 <= parentEnd)
     {
@@ -546,11 +596,8 @@ bool RenderWareReader::FindChildChunk(
     return false;
 }
 
-bool RenderWareReader::ParseClump(
-    BinaryReader& reader,
-    const ChunkHeader& clump,
-    ModelData& model,
-    std::string& error)
+bool RenderWareReader::ParseClump(BinaryReader& reader, const ChunkHeader& clump, ModelData& model,
+                                  std::string& error)
 {
     reader.Seek(clump.dataOffset);
 
@@ -562,7 +609,7 @@ bool RenderWareReader::ParseClump(
     }
 
     reader.Seek(clumpStruct.dataOffset);
-    if (!reader.CanRead(4))
+    if (clumpStruct.length < 4)
     {
         error = "Clump struct is truncated.";
         return false;
@@ -586,52 +633,54 @@ bool RenderWareReader::ParseClump(
 
         switch (child.type)
         {
-            case ChunkFrameList:
-                if (!ParseFrameList(reader, child, model, error))
-                {
-                    return false;
-                }
-                break;
+        case ChunkFrameList:
+            if (!ParseFrameList(reader, child, model, error))
+            {
+                return false;
+            }
+            break;
 
-            case ChunkGeometryList:
-                if (!ParseGeometryList(reader, child, model, error))
-                {
-                    return false;
-                }
-                break;
+        case ChunkGeometryList:
+            if (!ParseGeometryList(reader, child, model, error))
+            {
+                return false;
+            }
+            break;
 
-            case ChunkAtomic:
-                ParseAtomic(reader, child, model);
-                break;
+        case ChunkAtomic:
+            if (!ParseAtomic(reader, child, model))
+            {
+                error = "An atomic struct is missing or truncated.";
+                return false;
+            }
+            break;
 
-            case ChunkLight:
-                ++model.renderWareLightCount;
-                break;
+        case ChunkLight:
+            ++model.renderWareLightCount;
+            break;
 
-            case ChunkExtension:
-                ParseClumpExtension(reader, child, model);
-                break;
+        case ChunkExtension:
+            ParseClumpExtension(reader, child, model);
+            break;
 
-            default:
-                break;
+        default:
+            break;
         }
 
         reader.Seek(child.endOffset);
     }
 
-    if (atomicCount != 0 && model.atomics.empty())
+    if (atomicCount != model.atomics.size())
     {
-        error = "Clump reports atomics, but no atomic chunks were parsed.";
+        error = "The clump atomic count does not match its atomic chunks.";
         return false;
     }
 
     return true;
 }
 
-void RenderWareReader::ParseClumpExtension(
-    BinaryReader& reader,
-    const ChunkHeader& extension,
-    ModelData& model)
+void RenderWareReader::ParseClumpExtension(BinaryReader& reader, const ChunkHeader& extension,
+                                           ModelData& model)
 {
     reader.Seek(extension.dataOffset);
 
@@ -646,8 +695,34 @@ void RenderWareReader::ParseClumpExtension(
         if (plugin.type == PluginNormalCollision)
         {
             model.hasNormalCollision = true;
-            model.normalCollisionValid =
-                model.normalCollisionValid || plugin.length != 0;
+            model.normalCollisionValid = model.normalCollisionValid || plugin.length != 0;
+
+            if (plugin.length >= 4)
+            {
+                reader.Seek(plugin.dataOffset);
+                const std::uint32_t magic = reader.ReadU32();
+
+                if (magic == 0x4C4C4F43) // COLL
+                {
+                    model.collisionFormat = "COL1";
+                }
+                else if (magic == 0x324C4F43) // COL2
+                {
+                    model.collisionFormat = "COL2";
+                }
+                else if (magic == 0x334C4F43) // COL3
+                {
+                    model.collisionFormat = "COL3";
+                }
+                else if (magic == 0x344C4F43) // COL4
+                {
+                    model.collisionFormat = "COL4";
+                }
+                else if (model.collisionFormat.empty())
+                {
+                    model.collisionFormat = "COL";
+                }
+            }
         }
         else if (plugin.type == PluginSampCollision)
         {
@@ -659,9 +734,12 @@ void RenderWareReader::ParseClumpExtension(
                 const std::uint32_t magic = reader.ReadU32();
                 const std::uint32_t declaredSize = reader.ReadU32();
                 model.sampCollisionValid =
-                    model.sampCollisionValid ||
-                    (magic == 0x334C4F43 &&
-                     declaredSize <= plugin.length - 8);
+                    model.sampCollisionValid || (magic == 0x334C4F43 && declaredSize <= plugin.length - 8);
+            }
+
+            if (model.sampCollisionValid)
+            {
+                model.collisionFormat = "SAMP";
             }
         }
 
@@ -669,11 +747,8 @@ void RenderWareReader::ParseClumpExtension(
     }
 }
 
-bool RenderWareReader::ParseFrameList(
-    BinaryReader& reader,
-    const ChunkHeader& frameList,
-    ModelData& model,
-    std::string& error)
+bool RenderWareReader::ParseFrameList(BinaryReader& reader, const ChunkHeader& frameList, ModelData& model,
+                                      std::string& error)
 {
     reader.Seek(frameList.dataOffset);
 
@@ -684,8 +759,18 @@ bool RenderWareReader::ParseFrameList(
         return false;
     }
 
+    if (frameStruct.length < 4)
+    {
+        error = "Frame list struct is truncated.";
+        return false;
+    }
     reader.Seek(frameStruct.dataOffset);
     const std::uint32_t frameCount = reader.ReadU32();
+    if (frameCount > (frameStruct.length - 4u) / 56u)
+    {
+        error = "The frame count exceeds the frame list data.";
+        return false;
+    }
 
     model.frames.clear();
     model.frames.reserve(frameCount);
@@ -718,6 +803,20 @@ bool RenderWareReader::ParseFrameList(
         frame.parentIndex = reader.ReadI32();
         reader.ReadU32();
 
+        if (frame.parentIndex < -1 || frame.parentIndex >= static_cast<std::int64_t>(frameCount))
+        {
+            error = "A frame references a parent outside the frame list.";
+            return false;
+        }
+        for (float value : frame.localTransform.m)
+        {
+            if (!std::isfinite(value))
+            {
+                error = "A frame transform contains a non-finite value.";
+                return false;
+            }
+        }
+
         model.frames.push_back(frame);
     }
 
@@ -744,10 +843,7 @@ bool RenderWareReader::ParseFrameList(
     return true;
 }
 
-void RenderWareReader::ParseFrameExtension(
-    BinaryReader& reader,
-    const ChunkHeader& extension,
-    Frame& frame)
+void RenderWareReader::ParseFrameExtension(BinaryReader& reader, const ChunkHeader& extension, Frame& frame)
 {
     reader.Seek(extension.dataOffset);
 
@@ -759,7 +855,32 @@ void RenderWareReader::ParseFrameExtension(
             break;
         }
 
-        if (plugin.type == PluginFrameName)
+        if (plugin.endOffset > extension.endOffset)
+        {
+            break;
+        }
+        if (plugin.type == 0x11e && plugin.length >= 12)
+        {
+            reader.Seek(plugin.dataOffset + 4);
+            frame.boneId = reader.ReadI32();
+            const auto count = reader.ReadU32();
+            if (count && count <= 256 && plugin.length >= 20 + count * 12)
+            {
+                reader.Skip(8);
+                frame.boneIds.assign(count, -1);
+                for (std::uint32_t i = 0; i < count; ++i)
+                {
+                    int id = reader.ReadI32();
+                    const auto index = reader.ReadU32();
+                    reader.Skip(4);
+                    if (index < count)
+                    {
+                        frame.boneIds[index] = id;
+                    }
+                }
+            }
+        }
+        else if (plugin.type == PluginFrameName)
         {
             reader.Seek(plugin.dataOffset);
             frame.name = reader.ReadFixedString(plugin.length);
@@ -769,11 +890,8 @@ void RenderWareReader::ParseFrameExtension(
     }
 }
 
-bool RenderWareReader::ParseGeometryList(
-    BinaryReader& reader,
-    const ChunkHeader& geometryList,
-    ModelData& model,
-    std::string& error)
+bool RenderWareReader::ParseGeometryList(BinaryReader& reader, const ChunkHeader& geometryList,
+                                         ModelData& model, std::string& error)
 {
     reader.Seek(geometryList.dataOffset);
 
@@ -784,9 +902,19 @@ bool RenderWareReader::ParseGeometryList(
         return false;
     }
 
+    if (listStruct.length < 4)
+    {
+        error = "Geometry list struct is truncated.";
+        return false;
+    }
     reader.Seek(listStruct.dataOffset);
     const std::uint32_t geometryCount = reader.ReadU32();
     reader.Seek(listStruct.endOffset);
+    if (geometryCount > (geometryList.endOffset - reader.Position()) / 12u)
+    {
+        error = "The geometry count exceeds the geometry list data.";
+        return false;
+    }
 
     model.geometries.clear();
     model.geometries.reserve(geometryCount);
@@ -818,8 +946,8 @@ bool RenderWareReader::ParseGeometryList(
     if (model.geometries.size() != geometryCount)
     {
         std::ostringstream message;
-        message << "Expected " << geometryCount << " geometries but parsed "
-                << model.geometries.size() << ".";
+        message << "Expected " << geometryCount << " geometries but parsed " << model.geometries.size()
+                << ".";
         error = message.str();
         return false;
     }
@@ -827,11 +955,8 @@ bool RenderWareReader::ParseGeometryList(
     return true;
 }
 
-bool RenderWareReader::ParseGeometry(
-    BinaryReader& reader,
-    const ChunkHeader& geometryChunk,
-    Geometry& geometry,
-    std::string& error)
+bool RenderWareReader::ParseGeometry(BinaryReader& reader, const ChunkHeader& geometryChunk,
+                                     Geometry& geometry, std::string& error)
 {
     reader.Seek(geometryChunk.dataOffset);
 
@@ -842,6 +967,11 @@ bool RenderWareReader::ParseGeometry(
         return false;
     }
 
+    if (geometryStruct.length < 16)
+    {
+        error = "Geometry struct is truncated.";
+        return false;
+    }
     reader.Seek(geometryStruct.dataOffset);
 
     const std::uint16_t flags = reader.ReadU16();
@@ -871,6 +1001,16 @@ bool RenderWareReader::ParseGeometry(
         }
     }
 
+    const std::uint64_t minimumBytes =
+        ((flags & GeometryFlagPrelit) != 0 ? static_cast<std::uint64_t>(vertexCount) * 4u : 0u) +
+        static_cast<std::uint64_t>(texCoordSetCount) * vertexCount * 8u +
+        static_cast<std::uint64_t>(triangleCount) * 8u + static_cast<std::uint64_t>(morphTargetCount) * 24u;
+    if (minimumBytes > geometryStruct.endOffset - reader.Position())
+    {
+        error = "Geometry counts exceed the available vertex, UV, or triangle data.";
+        return false;
+    }
+
     if ((flags & GeometryFlagPrelit) != 0)
     {
         geometry.colors.resize(vertexCount);
@@ -892,6 +1032,11 @@ bool RenderWareReader::ParseGeometry(
             for (std::uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex)
             {
                 const Vec2 value{reader.ReadF32(), reader.ReadF32()};
+                if (!std::isfinite(value.x) || !std::isfinite(value.y))
+                {
+                    error = "Geometry contains non-finite texture coordinates.";
+                    return false;
+                }
                 if (setIndex == 0)
                 {
                     geometry.texCoords[vertexIndex] = value;
@@ -912,12 +1057,23 @@ bool RenderWareReader::ParseGeometry(
         triangle.b = vertex1;
         triangle.c = vertex2;
         triangle.materialIndex = material;
+        if (triangle.a >= vertexCount || triangle.b >= vertexCount || triangle.c >= vertexCount)
+        {
+            error = "A triangle references a vertex outside its geometry.";
+            return false;
+        }
     }
 
     bool foundVertices = false;
 
     for (std::uint32_t morphIndex = 0; morphIndex < morphTargetCount; ++morphIndex)
     {
+        if (reader.Position() > geometryStruct.endOffset ||
+            geometryStruct.endOffset - reader.Position() < 24u)
+        {
+            error = "A morph target header is truncated.";
+            return false;
+        }
         reader.ReadF32();
         reader.ReadF32();
         reader.ReadF32();
@@ -926,16 +1082,30 @@ bool RenderWareReader::ParseGeometry(
         const std::uint32_t hasVertices = reader.ReadU32();
         const std::uint32_t hasNormals = reader.ReadU32();
 
+        const std::uint64_t morphBytes = static_cast<std::uint64_t>(vertexCount) * 12u *
+                                         ((hasVertices != 0 ? 1u : 0u) + (hasNormals != 0 ? 1u : 0u));
+        if (morphBytes > geometryStruct.endOffset - reader.Position())
+        {
+            error = "Morph target vertices or normals are truncated.";
+            return false;
+        }
+
         if (hasVertices != 0)
         {
             std::vector<Vec3> vertices(vertexCount);
             for (Vec3& vertex : vertices)
             {
                 vertex = {reader.ReadF32(), reader.ReadF32(), reader.ReadF32()};
+                if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) || !std::isfinite(vertex.z))
+                {
+                    error = "Geometry contains a non-finite vertex position.";
+                    return false;
+                }
             }
 
             if (!foundVertices)
             {
+                geometry.positionOffset = reader.Position() - vertices.size() * 12;
                 geometry.vertices = std::move(vertices);
                 foundVertices = true;
             }
@@ -947,10 +1117,16 @@ bool RenderWareReader::ParseGeometry(
             for (Vec3& normal : normals)
             {
                 normal = {reader.ReadF32(), reader.ReadF32(), reader.ReadF32()};
+                if (!std::isfinite(normal.x) || !std::isfinite(normal.y) || !std::isfinite(normal.z))
+                {
+                    error = "Geometry contains a non-finite normal.";
+                    return false;
+                }
             }
 
             if (geometry.normals.empty())
             {
+                geometry.normalOffset = reader.Position() - normals.size() * 12;
                 geometry.normals = std::move(normals);
             }
         }
@@ -996,10 +1172,8 @@ bool RenderWareReader::ParseGeometry(
     return true;
 }
 
-void RenderWareReader::ParseGeometryExtension(
-    BinaryReader& reader,
-    const ChunkHeader& extension,
-    Geometry& geometry)
+void RenderWareReader::ParseGeometryExtension(BinaryReader& reader, const ChunkHeader& extension,
+                                              Geometry& geometry)
 {
     reader.Seek(extension.dataOffset);
 
@@ -1011,7 +1185,12 @@ void RenderWareReader::ParseGeometryExtension(
             break;
         }
 
-        if (plugin.type == Plugin2DFX)
+        if (plugin.type == 0x116)
+        {
+            geometry.skinStart = plugin.dataOffset;
+            geometry.skinEnd = plugin.endOffset;
+        }
+        else if (plugin.type == Plugin2DFX)
         {
             Parse2DFX(reader, plugin, geometry);
         }
@@ -1021,9 +1200,7 @@ void RenderWareReader::ParseGeometryExtension(
         }
         else if (plugin.type == PluginBreakableModel)
         {
-            // Rockstar Breakable Model extension. A zero magic value is an
-            // explicit disabled placeholder; any non-zero magic means the
-            // geometry carries a real breakable payload.
+            // Zero disables breakage.
             if (plugin.length >= 4)
             {
                 const std::size_t savedPosition = reader.Position();
@@ -1037,11 +1214,8 @@ void RenderWareReader::ParseGeometryExtension(
     }
 }
 
-
-void RenderWareReader::ParseExtraVertexColors(
-    BinaryReader& reader,
-    const ChunkHeader& plugin,
-    Geometry& geometry)
+void RenderWareReader::ParseExtraVertexColors(BinaryReader& reader, const ChunkHeader& plugin,
+                                              Geometry& geometry)
 {
     geometry.nightColors.clear();
 
@@ -1051,8 +1225,7 @@ void RenderWareReader::ParseExtraVertexColors(
         return;
     }
 
-    // Rockstar Extra Vert Color (0x0253F2F9): a non-zero 32-bit
-    // presence marker followed by one RGBA value per geometry vertex.
+    // One RGBA value per vertex follows the presence flag.
     const std::uint32_t present = reader.ReadU32();
     if (present == 0)
     {
@@ -1063,8 +1236,6 @@ void RenderWareReader::ParseExtraVertexColors(
     const std::size_t bytesRequired = vertexCount * 4;
     const std::size_t bytesAvailable = plugin.endOffset - reader.Position();
 
-    // Do not expose a partial night-colour set: the renderer can then
-    // reliably fall back to the day/prelight colours.
     if (bytesAvailable < bytesRequired)
     {
         return;
@@ -1082,13 +1253,10 @@ void RenderWareReader::ParseExtraVertexColors(
     }
 }
 
-void RenderWareReader::Parse2DFX(
-    BinaryReader& reader,
-    const ChunkHeader& plugin,
-    Geometry& geometry)
+void RenderWareReader::Parse2DFX(BinaryReader& reader, const ChunkHeader& plugin, Geometry& geometry)
 {
     reader.Seek(plugin.dataOffset);
-    if (!reader.CanRead(4))
+    if (plugin.length < 4 || !reader.CanRead(4))
     {
         return;
     }
@@ -1120,11 +1288,8 @@ void RenderWareReader::Parse2DFX(
         if (effect.type == 0 && effect.rawPayload.size() >= 75)
         {
             BinaryReader payloadReader(effect.rawPayload);
-            effect.color = {
-                payloadReader.ReadU8(),
-                payloadReader.ReadU8(),
-                payloadReader.ReadU8(),
-                payloadReader.ReadU8()};
+            effect.color = {payloadReader.ReadU8(), payloadReader.ReadU8(), payloadReader.ReadU8(),
+                            payloadReader.ReadU8()};
             effect.coronaFarClip = payloadReader.ReadF32();
             effect.pointLightRange = payloadReader.ReadF32();
             effect.coronaSize = payloadReader.ReadF32();
@@ -1139,20 +1304,13 @@ void RenderWareReader::Parse2DFX(
             effect.shadowZDistance = payloadReader.ReadU8();
             effect.flags2 = payloadReader.ReadU8();
 
-            // GTA SA's 80-byte light form stores three signed look-direction
-            // bytes at payload offsets 75..77. Keep them for CHECK_DIRECTION
-            // corona previews instead of discarding the extended form.
+            // Direction occupies bytes 75 to 77.
             if (effect.rawPayload.size() >= 78)
             {
-                auto signedByte = [&](std::size_t offset) -> float
-                {
-                    return static_cast<float>(
-                        static_cast<std::int8_t>(effect.rawPayload[offset])) / 127.0f;
+                auto signedByte = [&](std::size_t offset) -> float {
+                    return static_cast<float>(static_cast<std::int8_t>(effect.rawPayload[offset])) / 127.0f;
                 };
-                effect.lookDirection = {
-                    signedByte(75),
-                    signedByte(76),
-                    signedByte(77)};
+                effect.lookDirection = {signedByte(75), signedByte(76), signedByte(77)};
                 effect.hasLookDirection = true;
             }
 
@@ -1163,10 +1321,8 @@ void RenderWareReader::Parse2DFX(
     }
 }
 
-bool RenderWareReader::ParseMaterialList(
-    BinaryReader& reader,
-    const ChunkHeader& materialList,
-    Geometry& geometry)
+bool RenderWareReader::ParseMaterialList(BinaryReader& reader, const ChunkHeader& materialList,
+                                         Geometry& geometry)
 {
     reader.Seek(materialList.dataOffset);
 
@@ -1176,8 +1332,17 @@ bool RenderWareReader::ParseMaterialList(
         return false;
     }
 
+    if (listStruct.length < 4)
+    {
+        return false;
+    }
+
     reader.Seek(listStruct.dataOffset);
     const std::uint32_t materialCount = reader.ReadU32();
+    if (materialCount > (listStruct.length - 4u) / 4u)
+    {
+        return false;
+    }
 
     std::vector<std::int32_t> materialReferences;
     materialReferences.reserve(materialCount);
@@ -1200,7 +1365,10 @@ bool RenderWareReader::ParseMaterialList(
         if (child.type == ChunkMaterial)
         {
             MaterialInfo material{};
-            ParseMaterial(reader, child, material);
+            if (!ParseMaterial(reader, child, material))
+            {
+                return false;
+            }
             serializedMaterials.push_back(std::move(material));
         }
 
@@ -1221,13 +1389,11 @@ bool RenderWareReader::ParseMaterialList(
                 return false;
             }
 
-            geometry.materials.push_back(
-                std::move(serializedMaterials[serializedIndex++]));
+            geometry.materials.push_back(std::move(serializedMaterials[serializedIndex++]));
         }
         else if (static_cast<std::size_t>(reference) < geometry.materials.size())
         {
-            geometry.materials.push_back(
-                geometry.materials[static_cast<std::size_t>(reference)]);
+            geometry.materials.push_back(geometry.materials[static_cast<std::size_t>(reference)]);
         }
         else
         {
@@ -1238,15 +1404,18 @@ bool RenderWareReader::ParseMaterialList(
     return geometry.materials.size() == materialCount;
 }
 
-bool RenderWareReader::ParseMaterial(
-    BinaryReader& reader,
-    const ChunkHeader& materialChunk,
-    MaterialInfo& material)
+bool RenderWareReader::ParseMaterial(BinaryReader& reader, const ChunkHeader& materialChunk,
+                                     MaterialInfo& material)
 {
     reader.Seek(materialChunk.dataOffset);
 
     ChunkHeader materialStruct{};
     if (!FindChildChunk(reader, materialChunk.endOffset, ChunkStruct, materialStruct))
+    {
+        return false;
+    }
+
+    if (materialStruct.length < 16)
     {
         return false;
     }
@@ -1308,15 +1477,17 @@ bool RenderWareReader::ParseMaterial(
     return true;
 }
 
-bool RenderWareReader::ParseAtomic(
-    BinaryReader& reader,
-    const ChunkHeader& atomicChunk,
-    ModelData& model)
+bool RenderWareReader::ParseAtomic(BinaryReader& reader, const ChunkHeader& atomicChunk, ModelData& model)
 {
     reader.Seek(atomicChunk.dataOffset);
 
     ChunkHeader atomicStruct{};
     if (!FindChildChunk(reader, atomicChunk.endOffset, ChunkStruct, atomicStruct))
+    {
+        return false;
+    }
+
+    if (atomicStruct.length < 16)
     {
         return false;
     }
@@ -1343,86 +1514,68 @@ void RenderWareReader::BuildWorldTransforms(ModelData& model)
     };
 
     std::vector<FrameState> states(model.frames.size(), FrameState::NotVisited);
-
-    auto buildFrame = [&](auto&& buildFrame, std::size_t index) -> void
-    {
-        if (index >= model.frames.size() || states[index] == FrameState::Ready)
-        {
-            return;
-        }
-
-        Frame& frame = model.frames[index];
-        if (states[index] == FrameState::Visiting)
-        {
-            frame.worldTransform = frame.localTransform;
-            states[index] = FrameState::Ready;
-            return;
-        }
-
-        states[index] = FrameState::Visiting;
-        const bool hasValidParent =
-            frame.parentIndex >= 0 &&
-            static_cast<std::size_t>(frame.parentIndex) < model.frames.size() &&
-            static_cast<std::size_t>(frame.parentIndex) != index;
-
-        if (hasValidParent)
-        {
-            const std::size_t parentIndex = static_cast<std::size_t>(frame.parentIndex);
-            buildFrame(buildFrame, parentIndex);
-            frame.worldTransform = Multiply(
-                model.frames[parentIndex].worldTransform,
-                frame.localTransform);
-        }
-        else
-        {
-            frame.worldTransform = frame.localTransform;
-        }
-
-        states[index] = FrameState::Ready;
-    };
-
+    std::vector<std::size_t> chain;
     for (std::size_t index = 0; index < model.frames.size(); ++index)
     {
-        buildFrame(buildFrame, index);
+        if (states[index] == FrameState::Ready)
+        {
+            continue;
+        }
+        chain.clear();
+        std::size_t current = index;
+        while (states[current] != FrameState::Ready)
+        {
+            if (states[current] == FrameState::Visiting)
+            {
+                throw std::runtime_error("The frame hierarchy contains a cycle.");
+            }
+            states[current] = FrameState::Visiting;
+            chain.push_back(current);
+            const std::int32_t parent = model.frames[current].parentIndex;
+            if (parent < 0)
+            {
+                break;
+            }
+            current = static_cast<std::size_t>(parent);
+        }
+        for (auto iterator = chain.rbegin(); iterator != chain.rend(); ++iterator)
+        {
+            Frame& frame = model.frames[*iterator];
+            frame.worldTransform =
+                frame.parentIndex < 0
+                    ? frame.localTransform
+                    : Multiply(model.frames[static_cast<std::size_t>(frame.parentIndex)].worldTransform,
+                               frame.localTransform);
+            for (float value : frame.worldTransform.m)
+            {
+                if (!std::isfinite(value))
+                {
+                    throw std::runtime_error("A frame world transform exceeds the numeric range.");
+                }
+            }
+            states[*iterator] = FrameState::Ready;
+        }
     }
 }
 
 void RenderWareReader::BuildBounds(ModelData& model)
 {
     model.bounds = {};
-
-    if (!model.atomics.empty())
-    {
-        for (const Atomic& atomic : model.atomics)
-        {
-            if (atomic.geometryIndex < 0 ||
-                static_cast<std::size_t>(atomic.geometryIndex) >= model.geometries.size())
+    auto expand = [&](bool includeFlash) {
+        Scene::ForEachGeometry(model, [&](const Geometry& geometry, const Mat4& transform, bool flash) {
+            if (flash && !includeFlash)
             {
-                continue;
+                return;
             }
-
-            Mat4 transform{};
-            if (atomic.frameIndex >= 0 &&
-                static_cast<std::size_t>(atomic.frameIndex) < model.frames.size())
-            {
-                transform = model.frames[static_cast<std::size_t>(atomic.frameIndex)].worldTransform;
-            }
-
-            const Geometry& geometry = model.geometries[static_cast<std::size_t>(atomic.geometryIndex)];
             for (const Vec3& vertex : geometry.vertices)
             {
                 model.bounds.Expand(TransformPoint(transform, vertex));
             }
-        }
-    }
-    else
+        });
+    };
+    expand(false);
+    if (!model.bounds.valid)
     {
-        for (const Geometry& geometry : model.geometries)
-        {
-            for (const Vec3& vertex : geometry.vertices)
-            {
-                model.bounds.Expand(vertex);
-            }
-        }
+        expand(true);
     }
 }

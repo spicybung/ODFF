@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -34,6 +36,9 @@ struct TxdTextureInfo
     bool sampPreviewUsesAlpha = false;
     std::string sampCompatibility;
     std::string decodeError;
+    std::vector<std::uint8_t> nativeChunk;
+    bool modified = false;
+    bool pixelsModified = false;
 };
 
 struct TxdData
@@ -41,10 +46,24 @@ struct TxdData
     std::filesystem::path sourcePath;
     std::vector<TxdTextureInfo> textures;
     std::uint32_t renderWareVersion = 0;
+    std::vector<std::uint8_t> sourceBytes;
 };
 
 class TxdReader
 {
-public:
+  public:
     bool Load(const std::filesystem::path& path, TxdData& txd, std::string& error);
+    static bool LoadBytes(const std::vector<std::uint8_t>& bytes, TxdData& txd, std::string& error);
+    static bool Encode(const TxdData& txd, std::vector<std::uint8_t>& bytes, std::string& error);
+    static bool Save(TxdData& txd, const std::filesystem::path& path, std::string& error);
+    static bool RenameTexture(TxdData& txd, std::size_t index, const std::string& name, std::string& error);
+    static bool ReplaceImage(TxdTextureInfo& texture, const TxdMipLevel& image, std::string& error);
+    static bool GenerateMipmaps(TxdTextureInfo& texture, std::string& error);
+    static bool Resize(TxdTextureInfo& texture, std::uint16_t width, std::uint16_t height,
+                       std::string& error);
+    static bool Flip(TxdTextureInfo& texture, bool horizontal, std::string& error);
+    static bool Tint(TxdTextureInfo& texture, const std::array<float, 4>& color, std::string& error);
+    static bool SetOpaque(TxdTextureInfo& texture, std::string& error);
+    static bool LoadImageFile(const std::filesystem::path& path, TxdMipLevel& image, std::string& error);
+    static bool SaveImage(const TxdMipLevel& image, const std::filesystem::path& path, std::string& error);
 };
